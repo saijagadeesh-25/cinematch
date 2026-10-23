@@ -1,0 +1,46 @@
+"""Prometheus metrics exposed at GET /metrics (scraped by Prometheus in Phase 8)."""
+
+from __future__ import annotations
+
+from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, Info
+
+REGISTRY = CollectorRegistry(auto_describe=True)
+
+HTTP_REQUESTS = Counter(
+    "cinematch_http_requests_total",
+    "HTTP requests handled by the backend",
+    ["method", "route", "status"],
+    registry=REGISTRY,
+)
+HTTP_LATENCY = Histogram(
+    "cinematch_http_request_seconds",
+    "Backend request latency",
+    ["route"],
+    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5),
+    registry=REGISTRY,
+)
+RECOMMENDATIONS = Counter(
+    "cinematch_recommendations_total",
+    "Recommendation lists served",
+    ["strategy", "variant"],
+    registry=REGISTRY,
+)
+MODEL_LATENCY = Histogram(
+    "cinematch_model_request_seconds",
+    "Latency of calls to the model server",
+    ["variant"],
+    buckets=(0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 3),
+    registry=REGISTRY,
+)
+MODEL_ERRORS = Counter(
+    "cinematch_model_errors_total",
+    "Failed calls to the model server",
+    ["variant", "kind"],
+    registry=REGISTRY,
+)
+RATINGS_SUBMITTED = Counter(
+    "cinematch_ratings_submitted_total", "Ratings saved through the API", registry=REGISTRY
+)
+APP_USERS = Gauge("cinematch_app_users", "Profiles created in the app", registry=REGISTRY)
+CATALOGUE_SIZE = Gauge("cinematch_catalogue_movies", "Movies in the catalogue", registry=REGISTRY)
+BUILD = Info("cinematch_backend", "Backend build information", registry=REGISTRY)

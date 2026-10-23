@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from conftest import RATINGS, make_params, make_raw
+from cm_fixtures import RATINGS, make_params, make_raw
 from cinematch.ingest import ingest
 from cinematch.validate import validate
 from cinematch.validate.expectations import ratings_suite

@@ -1,0 +1,280 @@
+"""CineMatch backend - FastAPI.
+
+The UI talks only to this API; this API talks to the model server and MLflow only
+over REST. Interactive docs: http://localhost:8000/docs
+
+Run locally:  uvicorn app.main:app --port 8000      (from the backend/ folder)
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+import uuid
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+
+from app import pipeline
+from app.catalog import Catalog, UserHistory
+from app.config import Settings, get_settings
+from app.errors import AppError, BadRequestError, NotFoundError
+from app.metrics import (
+    APP_USERS,
+    BUILD,
+    CATALOGUE_SIZE,
+    HTTP_LATENCY,
+    HTTP_REQUESTS,
+    RATINGS_SUBMITTED,
+    REGISTRY,
+)
+from app.model_client import ModelClient
+from app.schemas import (
+    ErrorResponse,
+    HealthResponse,
+    Movie,
+    MovieList,
+    Rating,
+    RatingIn,
+    RatingList,
+    RecommendationResponse,
+    StatelessRecommendationRequest,
+    User,
+    UserCreate,
+)
+from app.service import RecommenderService
+from app.store import AppStore
+
+API_VERSION = "1.0.0"
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s"
+)
+log = logging.getLogger("cinematch.backend")
+ERRORS = {code: {"model": ErrorResponse} for code in (400, 404, 422, 503)}
+
+
+def create_app(
+    settings: Settings | None = None, model_client: ModelClient | None = None
+) -> FastAPI:
+    settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        catalog = Catalog(settings.serving_dir)
+        history = UserHistory(settings.serving_dir)
+        store = AppStore(settings.app_db)
+        model = model_client or ModelClient(settings)
+        app.state.service = RecommenderService(catalog, history, store, model)
+        app.state.mlflow = pipeline.MlflowInfo(settings)
+        CATALOGUE_SIZE.set(len(catalog))
+        APP_USERS.set(store.count_users())
+        BUILD.info({"version": API_VERSION, "model_url": settings.model_url})
+        log.info("backend ready: model at %s, canary weight %.2f", settings.model_url,
+                 settings.canary_weight)  # fmt: skip
+        yield
+        model.close()
+
+    app = FastAPI(
+        title="CineMatch API",
+        version=API_VERSION,
+        description="Movie recommendations, ratings and pipeline status for the CineMatch UI.",
+        lifespan=lifespan,
+    )
+    app.state.settings = settings
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.cors_origins),
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
+        allow_headers=["*"],
+    )
+
+    # ------------------------------------------------------------ middleware / errors
+    @app.middleware("http")
+    async def observe(request: Request, call_next):
+        request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+        request.state.request_id = request_id
+        start = time.perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+        finally:
+            route = request.scope.get("route")
+            path = getattr(route, "path", "unmatched")
+            elapsed = time.perf_counter() - start
+            if path != "/metrics":
+                HTTP_REQUESTS.labels(request.method, path, str(status)).inc()
+                HTTP_LATENCY.labels(path).observe(elapsed)
+                log.info("%s %s -> %s in %.1f ms [%s]", request.method, request.url.path,
+                         status, elapsed * 1000, request_id)  # fmt: skip
+        response.headers["X-Request-ID"] = request_id
+        return response
+
+    def error(request: Request, status: int, code: str, message: str) -> JSONResponse:
+        rid = getattr(request.state, "request_id", None)
+        body = {"error": {"code": code, "message": message, "request_id": rid}}
+        return JSONResponse(status_code=status, content=body)
+
+    @app.exception_handler(AppError)
+    async def app_error(request: Request, exc: AppError):
+        if exc.status_code >= 500:
+            log.error("%s: %s", exc.code, exc.message)
+        return error(request, exc.status_code, exc.code, exc.message)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        parts = []
+        for e in exc.errors():
+            where = ".".join(str(p) for p in e.get("loc", []) if p != "body")
+            parts.append(f"{where}: {e.get('msg')}" if where else str(e.get("msg")))
+        return error(request, 422, "validation_error", "; ".join(parts))
+
+    @app.exception_handler(Exception)
+    async def unexpected(request: Request, exc: Exception):
+        log.exception("unhandled error [%s]", getattr(request.state, "request_id", "-"))
+        return error(request, 500, "internal_error", "something went wrong - check the backend log")
+
+    def svc(request: Request) -> RecommenderService:
+        return request.app.state.service
+
+    # ------------------------------------------------------------ health / metrics
+    @app.get("/health", response_model=HealthResponse, tags=["ops"])
+    def health(request: Request):
+        s = svc(request)
+        model_ok = s.model.ping("stable")
+        canary = s.model.ping("canary") if settings.canary_model_url else None
+        return HealthResponse(
+            status="ok" if model_ok and s.store.ping() else "degraded",
+            model_server=model_ok,
+            canary_model_server=canary,
+            mlflow=request.app.state.mlflow.ping(),
+            catalogue_movies=len(s.catalog),
+            history_users=len(s.history),
+        )
+
+    @app.get("/metrics", include_in_schema=False)
+    def metrics():
+        return Response(generate_latest(REGISTRY), media_type=CONTENT_TYPE_LATEST)
+
+    # ------------------------------------------------------------ movies
+    @app.get("/movies/search", response_model=MovieList, tags=["movies"], responses=ERRORS)
+    def search_movies(
+        request: Request,
+        q: str = Query("", max_length=100, description="part of the title"),
+        genre: str | None = Query(None, max_length=40),
+        limit: int = Query(20, ge=1, le=100),
+    ):
+        items, total = svc(request).catalog.search(q, limit, genre)
+        return MovieList(items=items, total=total)
+
+    @app.get("/movies/popular", response_model=MovieList, tags=["movies"])
+    def popular_movies(request: Request, limit: int = Query(20, ge=1, le=100)):
+        items = svc(request).catalog.popular(limit)
+        return MovieList(items=items, total=len(items))
+
+    @app.get("/movies/genres", response_model=list[str], tags=["movies"])
+    def genres(request: Request):
+        return svc(request).catalog.genres()
+
+    @app.get("/movies/{movie_id}", response_model=Movie, tags=["movies"], responses=ERRORS)
+    def get_movie(request: Request, movie_id: int):
+        movie = svc(request).catalog.get(movie_id)
+        if movie is None:
+            raise NotFoundError(f"movie {movie_id} not found")
+        return movie
+
+    # ------------------------------------------------------------ users and ratings
+    @app.post("/users", response_model=User, status_code=201, tags=["users"], responses=ERRORS)
+    def create_user(request: Request, body: UserCreate):
+        row = svc(request).store.create_user(body.name)
+        APP_USERS.inc()
+        return User(user_id=row["user_id"], name=row["name"], kind="app", n_ratings=0,
+                    created_at=row["created_at"])  # fmt: skip
+
+    @app.get("/users/examples", response_model=list[int], tags=["users"])
+    def example_users(request: Request):
+        """A few real MovieLens user ids to try in the UI."""
+        return svc(request).history.sample_users(5)
+
+    @app.get("/users/{user_id}", response_model=User, tags=["users"], responses=ERRORS)
+    def get_user(request: Request, user_id: int):
+        s = svc(request)
+        s.require_user(user_id)
+        n_new = len(s.store.ratings(user_id))
+        if AppStore.is_app_user(user_id):
+            row = s.store.get_user(user_id)
+            return User(user_id=user_id, name=row["name"], kind="app", n_ratings=n_new,
+                        created_at=row["created_at"])  # fmt: skip
+        n_hist = len(s.history.get(user_id))
+        return User(user_id=user_id, name=f"MovieLens user {user_id}", kind="movielens",
+                    n_ratings=n_new, n_history=n_hist)  # fmt: skip
+
+    @app.get("/users/{user_id}/ratings", response_model=RatingList, tags=["users"],
+             responses=ERRORS)  # fmt: skip
+    def list_ratings(request: Request, user_id: int):
+        s = svc(request)
+        s.require_user(user_id)
+        rows = s.store.ratings(user_id)
+        titles = s.catalog.many([r["movie_id"] for r in rows])
+        items = [
+            Rating(movie_id=r["movie_id"], rating=r["rating"], rated_at=r["rated_at"],
+                   title=titles[r["movie_id"]].title if r["movie_id"] in titles else None)
+            for r in rows
+        ]  # fmt: skip
+        return RatingList(user_id=user_id, items=items)
+
+    @app.put("/users/{user_id}/ratings", response_model=Rating, tags=["users"], responses=ERRORS)
+    def rate(request: Request, user_id: int, body: RatingIn):
+        s = svc(request)
+        s.require_user(user_id)
+        movie = s.catalog.get(body.movie_id)
+        if movie is None:
+            raise BadRequestError(f"movie {body.movie_id} is not in the catalogue")
+        s.store.upsert_rating(user_id, body.movie_id, body.rating)
+        RATINGS_SUBMITTED.inc()
+        return Rating(movie_id=body.movie_id, rating=body.rating, title=movie.title)
+
+    @app.delete("/users/{user_id}/ratings/{movie_id}", status_code=204, tags=["users"],
+                responses=ERRORS)  # fmt: skip
+    def unrate(request: Request, user_id: int, movie_id: int):
+        s = svc(request)
+        s.require_user(user_id)
+        if not s.store.delete_rating(user_id, movie_id):
+            raise NotFoundError(f"user {user_id} has not rated movie {movie_id} in the app")
+        return Response(status_code=204)
+
+    # ------------------------------------------------------------ recommendations
+    @app.get("/users/{user_id}/recommendations", response_model=RecommendationResponse,
+             tags=["recommendations"], responses=ERRORS)  # fmt: skip
+    def recommend_for_user(request: Request, user_id: int, k: int = Query(10, ge=1, le=50)):
+        return svc(request).for_user(user_id, min(k, settings.max_k))
+
+    @app.post("/recommendations", response_model=RecommendationResponse,
+              tags=["recommendations"], responses=ERRORS)  # fmt: skip
+    def recommend_stateless(request: Request, body: StatelessRecommendationRequest):
+        unknown = [m for m in body.ratings if m not in svc(request).catalog]
+        if unknown:
+            raise BadRequestError(f"unknown movie ids: {unknown[:10]}")
+        return svc(request).stateless(body.ratings, body.exclude, body.k)
+
+    # ------------------------------------------------------------ pipeline console
+    @app.get("/pipeline/stages", tags=["pipeline"])
+    def pipeline_stages():
+        return {"stages": pipeline.stages(settings), **pipeline.quality_reports(settings)}
+
+    @app.get("/pipeline/runs", tags=["pipeline"])
+    def pipeline_runs(request: Request, limit: int = Query(15, ge=1, le=100)):
+        return request.app.state.mlflow.recent_runs(limit)
+
+    @app.get("/pipeline/models", tags=["pipeline"])
+    def pipeline_models(request: Request):
+        return request.app.state.mlflow.model_versions()
+
+    return app
+
+
+app = create_app()

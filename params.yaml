@@ -58,6 +58,9 @@ grid:                           # every list is a search axis overriding als:
   reg_param: [0.01, 0.05, 0.1]
   alpha: [1.0, 10.0, 40.0]      # ignored for explicit runs
 
+serving_store:                  # files the FastAPI backend loads (own section: no other stage reruns)
+  dir: data/serving
+
 serve:
   model_name: cinematch-recommender
   default_k: 10

@@ -1,0 +1,128 @@
+"""Request/response models - the API contract documented in the LLD.
+
+FastAPI turns these into the OpenAPI spec at /docs, and validates every request
+against them (wrong types or out-of-range values -> HTTP 422 with a clear message).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+Strategy = Literal["als", "fold_in", "popularity"]
+
+
+class ErrorBody(BaseModel):
+    code: str
+    message: str
+    request_id: str | None = None
+
+
+class ErrorResponse(BaseModel):
+    error: ErrorBody
+
+
+class Movie(BaseModel):
+    movie_id: int
+    title: str
+    year: int | None = None
+    genres: list[str] = []
+    overview: str | None = None
+    poster_url: str | None = None
+    n_ratings: int = 0
+    avg_rating: float | None = None
+
+
+class MovieList(BaseModel):
+    items: list[Movie]
+    total: int
+
+
+class RecommendedMovie(Movie):
+    rank: int
+    score: float
+
+
+class RecommendationResponse(BaseModel):
+    user_id: int | None
+    strategy: Strategy
+    explanation: str
+    ratings_used: int
+    model_variant: Literal["stable", "canary"]
+    items: list[RecommendedMovie]
+
+
+class StatelessRecommendationRequest(BaseModel):
+    """Recommendations for someone we don't store: just send ratings."""
+
+    ratings: dict[int, float] = Field(default_factory=dict, description="movieId -> rating")
+    exclude: list[int] = Field(default_factory=list, description="movieIds never to return")
+    k: int = Field(10, ge=1, le=50)
+
+    @field_validator("ratings")
+    @classmethod
+    def check_ratings(cls, value: dict[int, float]) -> dict[int, float]:
+        for movie_id, rating in value.items():
+            _check_rating(rating, movie_id)
+        return value
+
+
+class UserCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=60)
+
+    @field_validator("name")
+    @classmethod
+    def strip(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("name must not be blank")
+        return value
+
+
+class User(BaseModel):
+    user_id: int
+    name: str
+    kind: Literal["app", "movielens"]
+    n_ratings: int
+    n_history: int = Field(0, description="ratings from the MovieLens training history")
+    created_at: datetime | None = None
+
+
+class RatingIn(BaseModel):
+    movie_id: int
+    rating: float
+
+    @field_validator("rating")
+    @classmethod
+    def check(cls, value: float) -> float:
+        return _check_rating(value)
+
+
+class Rating(BaseModel):
+    movie_id: int
+    rating: float
+    title: str | None = None
+    rated_at: datetime | None = None
+
+
+class RatingList(BaseModel):
+    user_id: int
+    items: list[Rating]
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok", "degraded"]
+    model_server: bool
+    canary_model_server: bool | None = None
+    mlflow: bool
+    catalogue_movies: int
+    history_users: int
+
+
+def _check_rating(value: float, movie_id: int | None = None) -> float:
+    where = f" for movie {movie_id}" if movie_id is not None else ""
+    if not 0.5 <= value <= 5.0 or (value * 2) % 1 != 0:
+        raise ValueError(f"rating{where} must be 0.5, 1.0, ..., 5.0 (got {value})")
+    return value

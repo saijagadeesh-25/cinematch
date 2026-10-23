@@ -42,12 +42,7 @@ Outputs:
 
 ## Training (Phase 3)
 
-Start the MLflow tracking server once per session (separate terminal, from the repo root):
-
-```bash
-mlflow server --backend-store-uri sqlite:///mlflow.db --artifacts-destination ./mlartifacts \
-  --host 127.0.0.1 --port 5000
-```
+The MLflow tracking server runs in Docker (see Phase 7): `docker compose up -d mlflow`.
 
 ```
 data/processed/train_ratings.parquet --train_eval--> reports/train_eval_metrics.json --train_final--> models/als_factors.npz
@@ -83,6 +78,33 @@ The model answers three kinds of request: a known `user_id` (ALS vector), `ratin
 python -m cinematch.serve.register --promote 3   # make version 3 champion (old one -> previous_champion)
 mlflow run . -e sanity_gate --env-manager local  # any stage through the MLproject
 ```
+
+## Application (Phase 7)
+
+```
+Streamlit frontend :8501 --REST--> FastAPI backend :8000 --REST--> MLflow model server :5001
+                                          |                              |
+                                          +--REST--> MLflow tracking/registry :5000 <--+
+```
+
+| Service | Image | What it does |
+|---|---|---|
+| `mlflow` | `docker/mlflow` | Tracking server + model registry (`mlflow_store/` holds the DB and artifacts) |
+| `model-server` | same image | `mlflow models serve models:/cinematch-recommender@champion` - numpy only, no Spark |
+| `backend` | `backend/` | FastAPI: movies, profiles, ratings (SQLite), recommendations, pipeline status, `/metrics` |
+| `frontend` | `frontend/` | Streamlit UI: profile, rate movies, recommendations, my ratings, pipeline console, help |
+
+```bash
+dvc repro serving_store                  # catalogue + user histories the backend loads
+docker compose up -d --build             # start everything (localhost only)
+docker compose ps                        # all services should become "healthy"
+```
+
+- App: http://localhost:8501 · API docs: http://localhost:8000/docs · MLflow: http://localhost:5000
+- The frontend only knows `BACKEND_URL`; the backend only knows `MODEL_URL` / `MLFLOW_TRACKING_URI`.
+- Every API error has the same shape: `{"error": {"code", "message", "request_id"}}`; a model outage is a 503,
+  never a 500, and the rest of the app keeps working.
+- Training still runs on the host (`dvc repro`) and logs to the `mlflow` container on port 5000.
 
 ## Data sources
 

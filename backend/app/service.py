@@ -1,0 +1,80 @@
+"""Recommendation logic: decide what to send to the model and enrich its answer.
+
+MovieLens user, no new ratings   -> user_id (ALS vector), exclude their history
+MovieLens user who rated in app  -> history + new ratings via fold-in
+app profile with ratings         -> fold-in on their ratings
+app profile with no ratings      -> popularity
+"""
+
+from __future__ import annotations
+
+from app.catalog import Catalog, UserHistory
+from app.errors import NotFoundError
+from app.metrics import RECOMMENDATIONS
+from app.model_client import ModelClient
+from app.schemas import RecommendationResponse, RecommendedMovie
+from app.store import AppStore
+
+EXPLANATIONS = {
+    "als": "Personalised from your full rating history.",
+    "fold_in": "Personalised from the {n} you rated.",
+    "popularity": "Popular, highly rated movies - rate a few movies to personalise these.",
+}
+
+
+class RecommenderService:
+    def __init__(self, catalog: Catalog, history: UserHistory, store: AppStore, model: ModelClient):
+        self.catalog = catalog
+        self.history = history
+        self.store = store
+        self.model = model
+
+    def user_exists(self, user_id: int) -> bool:
+        if AppStore.is_app_user(user_id):
+            return self.store.get_user(user_id) is not None
+        return user_id in self.history
+
+    def require_user(self, user_id: int) -> None:
+        if not self.user_exists(user_id):
+            raise NotFoundError(f"user {user_id} not found")
+
+    def for_user(self, user_id: int, k: int) -> RecommendationResponse:
+        self.require_user(user_id)
+        new = {r["movie_id"]: r["rating"] for r in self.store.ratings(user_id)}
+        if AppStore.is_app_user(user_id):
+            answer = self.model.recommend(None, new, list(new), k)
+        else:
+            history = self.history.get(user_id)
+            if new:
+                merged = {**history, **new}
+                answer = self.model.recommend(None, merged, list(merged), k)
+            else:
+                answer = self.model.recommend(user_id, None, list(history), k)
+        return self._enrich(user_id, answer)
+
+    def stateless(self, ratings: dict[int, float], exclude: list[int], k: int):
+        answer = self.model.recommend(None, ratings, list(set(exclude) | set(ratings)), k)
+        return self._enrich(None, answer)
+
+    def _enrich(self, user_id: int | None, answer) -> RecommendationResponse:
+        movies = self.catalog.many(answer.movie_ids)
+        items = []
+        for rank, (movie_id, score) in enumerate(zip(answer.movie_ids, answer.scores), start=1):
+            movie = movies.get(movie_id)
+            if movie is None:  # model knows a movie the catalogue doesn't - skip, don't crash
+                continue
+            items.append(RecommendedMovie(**movie.model_dump(), rank=rank, score=round(score, 4)))
+        RECOMMENDATIONS.labels(answer.strategy, answer.variant).inc()
+        return RecommendationResponse(
+            user_id=user_id,
+            strategy=answer.strategy,
+            explanation=_explain(answer.strategy, answer.ratings_used),
+            ratings_used=answer.ratings_used,
+            model_variant=answer.variant,
+            items=items,
+        )
+
+
+def _explain(strategy: str, n: int) -> str:
+    movies = "movie" if n == 1 else f"{n} movies"
+    return EXPLANATIONS[strategy].format(n=movies)

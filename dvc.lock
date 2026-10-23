@@ -15,14 +15,14 @@ stages:
       nfiles: 3
     - path: src/cinematch/ingest
       hash: md5
-      md5: bd8b5fd9e321eefc69f9565634572cf2.dir
-      size: 15434
-      nfiles: 4
+      md5: 156bdaeb3ad3962bd87aac3ec398e4e5.dir
+      size: 5751
+      nfiles: 2
     - path: src/cinematch/utils
       hash: md5
-      md5: 9e2a7fcd34ca501fc7183fdfe0977c43.dir
-      size: 21365
-      nfiles: 8
+      md5: e36013c48c86fd7987cd81d6b5b75301.dir
+      size: 7574
+      nfiles: 4
     params:
       params.yaml:
         paths:
@@ -60,14 +60,14 @@ stages:
       nfiles: 54
     - path: src/cinematch/utils
       hash: md5
-      md5: 9e2a7fcd34ca501fc7183fdfe0977c43.dir
-      size: 21365
-      nfiles: 8
+      md5: e36013c48c86fd7987cd81d6b5b75301.dir
+      size: 7574
+      nfiles: 4
     - path: src/cinematch/validate
       hash: md5
-      md5: da567ff7bf44d771d9f0a2d9c307461e.dir
-      size: 30035
-      nfiles: 6
+      md5: bc0a42f0c59af5db9db2405351510176.dir
+      size: 10840
+      nfiles: 3
     params:
       params.yaml:
         validation:
@@ -98,14 +98,14 @@ stages:
       size: 9566
     - path: src/cinematch/transform
       hash: md5
-      md5: 8d3a57f1d09a953f07405562c2bd2e61.dir
-      size: 21337
-      nfiles: 4
+      md5: 9237d49b24c43c42175093f85a715d95.dir
+      size: 7676
+      nfiles: 2
     - path: src/cinematch/utils
       hash: md5
-      md5: 9e2a7fcd34ca501fc7183fdfe0977c43.dir
-      size: 21365
-      nfiles: 8
+      md5: e36013c48c86fd7987cd81d6b5b75301.dir
+      size: 7574
+      nfiles: 4
     params:
       params.yaml:
         data.cutoff_date: '2019-01-01'
@@ -149,14 +149,14 @@ stages:
       nfiles: 42
     - path: src/cinematch/train
       hash: md5
-      md5: 00ac0ce03b0779e61a507ab074661957.dir
-      size: 130420
-      nfiles: 22
+      md5: b2098ea7d7405488ed83668a14cede22.dir
+      size: 43749
+      nfiles: 11
     - path: src/cinematch/utils
       hash: md5
-      md5: 9e2a7fcd34ca501fc7183fdfe0977c43.dir
-      size: 21365
-      nfiles: 8
+      md5: e36013c48c86fd7987cd81d6b5b75301.dir
+      size: 7574
+      nfiles: 4
     params:
       params.yaml:
         als:
@@ -205,14 +205,14 @@ stages:
       size: 776
     - path: src/cinematch/train
       hash: md5
-      md5: 00ac0ce03b0779e61a507ab074661957.dir
-      size: 130420
-      nfiles: 22
+      md5: b2098ea7d7405488ed83668a14cede22.dir
+      size: 43749
+      nfiles: 11
     - path: src/cinematch/utils
       hash: md5
-      md5: 9e2a7fcd34ca501fc7183fdfe0977c43.dir
-      size: 21365
-      nfiles: 8
+      md5: e36013c48c86fd7987cd81d6b5b75301.dir
+      size: 7574
+      nfiles: 4
     params:
       params.yaml:
         als:
@@ -245,9 +245,9 @@ stages:
       size: 41915648
     - path: src/cinematch/serve
       hash: md5
-      md5: 5c7b23513cf4ea4315f4c378cddff64e.dir
-      size: 99295
-      nfiles: 14
+      md5: 48ee1906193e7e6f54c775408acfba04.dir
+      size: 34371
+      nfiles: 7
     - path: src/cinematch/train/scoring.py
       hash: md5
       md5: ad29c7fd417d1318a5abcd4deac195f9
@@ -297,9 +297,9 @@ stages:
       size: 776
     - path: src/cinematch/serve
       hash: md5
-      md5: 5c7b23513cf4ea4315f4c378cddff64e.dir
-      size: 99295
-      nfiles: 14
+      md5: 48ee1906193e7e6f54c775408acfba04.dir
+      size: 34371
+      nfiles: 7
     params:
       params.yaml:
         gate:
@@ -339,3 +339,35 @@ stages:
       hash: md5
       md5: 73821f8942892df1e36132a7504935ea
       size: 174
+  serving_store:
+    cmd: python -m cinematch.serving_store.build --params params.yaml
+    deps:
+    - path: data/processed/movies.parquet
+      hash: md5
+      md5: 0f6c147d865f485afc31b91d3666dd42.dir
+      size: 13553108
+      nfiles: 4
+    - path: data/processed/train_ratings.parquet
+      hash: md5
+      md5: 8079dbc36c187ddb7dadfab773bb21fd.dir
+      size: 314321716
+      nfiles: 42
+    - path: src/cinematch/serving_store
+      hash: md5
+      md5: 71433378ce152554a8ebc7b1593c81bd.dir
+      size: 4352
+      nfiles: 2
+    params:
+      params.yaml:
+        serving_store:
+          dir: data/serving
+    outs:
+    - path: data/serving
+      hash: md5
+      md5: fe35108b62bbceee46228013ad46fccd.dir
+      size: 134863309
+      nfiles: 2
+    - path: reports/serving_store_metrics.json
+      hash: md5
+      md5: b21dec17a9b03efbc7cca7a1d716f74e
+      size: 138

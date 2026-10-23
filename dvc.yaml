@@ -122,3 +122,17 @@ stages:
     metrics:
       - reports/register.json:
           cache: false
+
+  serving_store:
+    cmd: python -m cinematch.serving_store.build --params params.yaml
+    deps:
+      - src/cinematch/serving_store
+      - data/processed/train_ratings.parquet
+      - data/processed/movies.parquet
+    params:
+      - serving_store
+    outs:
+      - data/serving
+    metrics:
+      - reports/serving_store_metrics.json:
+          cache: false

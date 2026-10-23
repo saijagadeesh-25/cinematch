@@ -1,0 +1,107 @@
+# CineMatch application stack.
+#
+#   docker compose up -d --build        # start (first build takes a few minutes)
+#   docker compose ps                   # health of each service
+#   docker compose logs -f backend      # follow one service's log
+#   docker compose down                 # stop
+#
+# Services talk to each other only over REST on the compose network:
+#   frontend -> backend -> model-server ; backend -> mlflow ; model-server -> mlflow
+# All ports are bound to 127.0.0.1, so nothing is exposed outside this laptop.
+# Training (DVC/Spark) still runs on the host and logs to the mlflow service on :5000.
+
+name: cinematch
+
+# run as your own user so files written to mlflow_store/ and data/app/ stay yours
+# (if `id -u` is not 1000: export CM_UID=$(id -u) CM_GID=$(id -g) before docker compose)
+x-runtime-user: &runtime-user "${CM_UID:-1000}:${CM_GID:-1000}"
+
+services:
+  mlflow:
+    build: ./docker/mlflow
+    image: cinematch-mlflow:3.17.2
+    user: *runtime-user
+    command: >
+      mlflow server
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/mlartifacts
+      --host 0.0.0.0 --port 5000 --workers 2
+      --allowed-hosts mlflow,mlflow:5000,localhost,localhost:5000,127.0.0.1,127.0.0.1:5000
+    volumes:
+      - ./mlflow_store:/mlflow
+    ports:
+      - "127.0.0.1:5000:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  model-server:
+    image: cinematch-mlflow:3.17.2
+    user: *runtime-user
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MODEL_ALIAS: ${MODEL_ALIAS:-champion}
+    command: >
+      sh -c 'exec mlflow models serve
+      -m "models:/cinematch-recommender@$${MODEL_ALIAS}"
+      --env-manager local --host 0.0.0.0 --port 5001'
+    ports:
+      - "127.0.0.1:5001:5001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5001/ping', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    image: cinematch-backend:latest
+    user: *runtime-user
+    depends_on:
+      model-server:
+        condition: service_healthy
+    environment:
+      MODEL_URL: http://model-server:5001
+      CANARY_MODEL_URL: ${CANARY_MODEL_URL:-}
+      CANARY_WEIGHT: ${CANARY_WEIGHT:-0}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      REPO_DIR: /repo
+      SERVING_DIR: /repo/data/serving
+      APP_DB: /appdata/app.db
+      CORS_ORIGINS: http://localhost:8501,http://127.0.0.1:8501
+    volumes:
+      - ./:/repo:ro                 # pipeline outputs: data/serving, reports/, dvc.yaml
+      - ./data/app:/appdata         # the app's SQLite database (profiles, ratings)
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    image: cinematch-frontend:latest
+    user: *runtime-user
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      BACKEND_URL: http://backend:8000
+      PUBLIC_MLFLOW_URL: http://localhost:5000
+      PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "127.0.0.1:8501:8501"
+    restart: unless-stopped
