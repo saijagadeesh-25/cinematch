@@ -80,3 +80,45 @@ stages:
     metrics:
       - reports/train_final_metrics.json:
           cache: false
+
+  export_model:
+    cmd: python -m cinematch.serve.export --params params.yaml
+    deps:
+      - src/cinematch/serve
+      - src/cinematch/train/scoring.py
+      - models/als_factors.npz
+    params:
+      - als
+      - serve
+    outs:
+      - models/cinematch_pyfunc
+    metrics:
+      - reports/export_metrics.json:
+          cache: false
+
+  sanity_gate:
+    cmd: python -m cinematch.serve.gate --params params.yaml
+    deps:
+      - src/cinematch/serve
+      - models/cinematch_pyfunc
+      - data/processed/train_ratings.parquet
+      - reports/train_eval_metrics.json
+    params:
+      - gate
+    outs:
+      - reports/gate_report.json:
+          cache: false
+    metrics:
+      - reports/gate_metrics.json:
+          cache: false
+
+  register:
+    cmd: python -m cinematch.serve.register --params params.yaml
+    deps:
+      - models/cinematch_pyfunc
+      - reports/gate_report.json
+    params:
+      - serve.model_name
+    metrics:
+      - reports/register.json:
+          cache: false

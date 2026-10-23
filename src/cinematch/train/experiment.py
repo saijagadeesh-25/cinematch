@@ -85,6 +85,8 @@ def _plot_ndcg_curve(curves: dict[str, dict[int, float]], path: Path) -> None:
     for group, curve in curves.items():
         ks = sorted(curve)
         ax.plot(ks, [curve[k] for k in ks], marker="o", label=group)
+    all_ks = sorted({k for curve in curves.values() for k in curve})
+    ax.set_xticks(all_ks)
     ax.set_xlabel("k")
     ax.set_ylabel("NDCG@k")
     ax.set_title("NDCG@k by model group")

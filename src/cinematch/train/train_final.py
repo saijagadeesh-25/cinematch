@@ -88,6 +88,8 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
             global_mean=np.array(pop.global_mean),
             reg_param=np.array(float(params["als"]["reg_param"])),
             implicit_prefs=np.array(bool(params["als"].get("implicit_prefs", False))),
+            alpha=np.array(float(params["als"].get("alpha", 1.0))),
+            implicit_center=np.array(float(params["als"].get("implicit_center", 3.0))),
             min_item_ratings=np.array(int(params["als"].get("min_item_ratings", 0))),
             trained_until=np.array(str(params["data"]["cutoff_date"])),
         )

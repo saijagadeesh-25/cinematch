@@ -62,6 +62,28 @@ data/processed/train_ratings.parquet --train_eval--> reports/train_eval_metrics.
 Every MLflow run is tagged with the Git commit, a dirty-tree flag and the DVC md5 of the training data.
 Top-k selection (`cinematch.train.scoring`) is plain NumPy and is reused at serving time.
 
+## Packaging & serving (Phase 4)
+
+```
+models/als_factors.npz --export_model--> models/cinematch_pyfunc --sanity_gate--> reports/gate_report.json --register--> MLflow Model Registry
+```
+
+| Stage | What it does |
+|---|---|
+| `export_model` | Wraps the factors in a Spark-free MLflow pyfunc (numpy only; our code ships inside the model). Refuses to run if the factor file was trained with different `als:` params |
+| `sanity_gate` | Loads the model the way serving does and runs pipeline checks: no Spark needed, k valid unique movies per user, exclusions honoured, fold-in and popularity paths work, bad input rejected, fold-in reproduces trained user vectors, p95 latency, ALS beats popularity offline. Any failure stops `dvc repro` |
+| `register` | Logs + registers `cinematch-recommender`; alias `challenger` = newest gated version, `champion` = served version (first version only, afterwards via canary/promotion) |
+
+The model answers three kinds of request: a known `user_id` (ALS vector), `ratings_json` from a new user
+(fold-in: one ALS user step against fixed item factors, no retraining) and anything else (popularity).
+
+```bash
+./scripts/serve_model.sh                 # mlflow models serve models:/cinematch-recommender@champion on :5001
+./scripts/query_model.sh                 # example requests incl. a rejected bad request
+python -m cinematch.serve.register --promote 3   # make version 3 champion (old one -> previous_champion)
+mlflow run . -e sanity_gate --env-manager local  # any stage through the MLproject
+```
+
 ## Data sources
 
 - MovieLens 25M - F. Maxwell Harper and Joseph A. Konstan. 2015. The MovieLens Datasets: History and Context. ACM TiiS 5(4).

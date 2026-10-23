@@ -31,11 +31,11 @@ train:
   checkpoint_dir: data/tmp/spark-checkpoints
 
 als:
-  implicit_prefs: true          # true = implicit-feedback ALS (ranking), false = explicit (ratings)
+  implicit_prefs: false         # true = implicit-feedback ALS (ranking), false = explicit (ratings)
   alpha: 10.0                   # implicit only: confidence = 1 + alpha * |rating - implicit_center|
   implicit_center: 3.0          # ratings above -> liked, at/below -> disliked
   rank: 64
-  reg_param: 0.1
+  reg_param: 0.05
   max_iter: 15
   min_item_ratings: 20          # only recommend movies with at least this many training ratings
   seed: 42
@@ -57,6 +57,21 @@ grid:                           # every list is a search axis overriding als:
   rank: [64]
   reg_param: [0.01, 0.05, 0.1]
   alpha: [1.0, 10.0, 40.0]      # ignored for explicit runs
+
+serve:
+  model_name: cinematch-recommender
+  default_k: 10
+  max_k: 100
+  min_fold_in_ratings: 1        # known rated movies needed before fold-in is used
+
+gate:                           # pipeline sanity checks, not quality targets
+  sample_users: 50
+  fold_in_users: 20
+  min_fold_in_cosine: 0.8       # fold-in of a user's history vs their trained vector
+  latency_requests: 200
+  latency_p95_ms: 200
+  require_beats_popularity: true
+  seed: 42
 
 mlflow:
   tracking_uri: http://127.0.0.1:5000

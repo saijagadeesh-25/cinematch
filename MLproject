@@ -1,0 +1,38 @@
+name: cinematch
+
+# Same environment for dev and test: `mlflow run . -e <entry>` builds it from conda.yaml.
+# On a machine that already has the cinematch env, add --env-manager local.
+conda_env: conda.yaml
+
+entry_points:
+  pipeline:
+    command: "dvc repro"
+  ingest:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.ingest.ingest --params {params}"
+  validate:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.validate.validate --params {params}"
+  transform:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.transform.transform --params {params}"
+  train_eval:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.train.train_eval --params {params}"
+  grid:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.train.grid --params {params}"
+  train_final:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.train.train_final --params {params}"
+  export_model:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.serve.export --params {params}"
+  sanity_gate:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.serve.gate --params {params}"
+  register:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.serve.register --params {params}"
+  tests:
+    command: "PYTHONPATH=src python -m pytest -q"

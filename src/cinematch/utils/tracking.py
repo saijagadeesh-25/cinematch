@@ -54,8 +54,13 @@ def _git(*args: str) -> str:
         return "unknown"
 
 
+# what defines a run; DVC rewrites reports/ and dvc.lock while a stage runs, so a
+# whole-tree check would flag every DVC-launched run as dirty
+RUN_DEFINING_PATHS = ("src", "params.yaml", "dvc.yaml", "pyproject.toml")
+
+
 def git_info() -> dict[str, str]:
-    status = _git("status", "--porcelain", "--untracked-files=no")
+    status = _git("status", "--porcelain", "--untracked-files=no", "--", *RUN_DEFINING_PATHS)
     return {
         "git_commit": _git("rev-parse", "HEAD"),
         "git_branch": _git("rev-parse", "--abbrev-ref", "HEAD"),
