@@ -31,7 +31,7 @@ train:
   checkpoint_dir: data/tmp/spark-checkpoints
 
 als:
-  implicit_prefs: false         # true = implicit-feedback ALS (ranking), false = explicit (ratings)
+  implicit_prefs: true          # true = implicit-feedback ALS (ranking), false = explicit (ratings)
   alpha: 10.0                   # implicit only: confidence = 1 + alpha * |rating - implicit_center|
   implicit_center: 3.0          # ratings above -> liked, at/below -> disliked
   rank: 64
