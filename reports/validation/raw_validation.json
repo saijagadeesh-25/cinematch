@@ -1,0 +1,329 @@
+{
+  "success": true,
+  "seconds": 19.55,
+  "tables": {
+    "ratings": {
+      "table": "ratings",
+      "success": true,
+      "n_checks": 8,
+      "critical_failed": 0,
+      "warning_failed": 0,
+      "seconds": 15.72,
+      "checks": [
+        {
+          "expectation": "expect_table_row_count_to_be_between",
+          "column": null,
+          "severity": "critical",
+          "success": true,
+          "element_count": null,
+          "unexpected_count": null,
+          "unexpected_percent": null,
+          "observed_value": 25000095,
+          "sample_unexpected": []
+        },
+        {
+          "expectation": "expect_compound_columns_to_be_unique",
+          "column": [
+            "userId",
+            "movieId"
+          ],
+          "severity": "critical",
+          "success": true,
+          "element_count": 25000095,
+          "unexpected_count": 0,
+          "unexpected_percent": 0.0,
+          "observed_value": null,
+          "sample_unexpected": []
+        },
+        {
+          "expectation": "expect_column_values_to_not_be_null",
+          "column": "userId",
+          "severity": "critical",
+          "success": true,
+          "element_count": 25000095,
+          "unexpected_count": 0,
+          "unexpected_percent": 0.0,
+          "observed_value": null,
+          "sample_unexpected": []
+        },
+        {
+          "expectation": "expect_column_values_to_not_be_null",
+          "column": "movieId",
+          "severity": "critical",
+          "success": true,
+          "element_count": 25000095,
+          "unexpected_count": 0,
+          "unexpected_percent": 0.0,
+          "observed_value": null,
+          "sample_unexpected": []
+        },
+        {
+          "expectation": "expect_column_values_to_not_be_null",
+          "column": "rating",
+          "severity": "critical",
+          "success": true,
+          "element_count": 25000095,
+          "unexpected_count": 0,
+          "unexpected_percent": 0.0,
+          "observed_value": null,
+          "sample_unexpected": []
+        },
+        {
+          "expectation": "expect_column_values_to_be_in_set",
+          "column": "rating",
+          "severity": "critical",
+          "success": true,
+          "element_count": 25000095,
+          "unexpected_count": 0,
+          "unexpected_percent": 0.0,
+          "observed_value": null,
+          "sample_unexpected": []
+        },
+        {
+          "expectation": "expect_column_values_to_not_be_null",
+          "column": "timestamp",
+          "severity": "critical",
+          "success": true,
+          "element_count": 25000095,
+          "unexpected_count": 0,
+          "unexpected_percent": 0.0,
+          "observed_value": null,
+          "sample_unexpected": []
+        },
+        {
+          "expectation": "expect_column_values_to_be_between",
+          "column": "timestamp",
+          "severity": "critical",
+          "success": true,
+          "element_count": 25000095,
+          "unexpected_count": 0,
+          "unexpected_percent": 0.0,
+          "observed_value": null,
+          "sample_unexpected": []
+        }
+      ]
+    },
+    "movies": {
+      "table": "movies",
+      "success": true,
+      "n_checks": 6,
+      "critical_failed": 0,
+      "warning_failed": 0,
+      "seconds": 1.08,
+      "checks": [
+        {
+          "expectation": "expect_table_row_count_to_be_between",
+          "column": null,
+          "severity": "critical",
+          "success": true,
+          "element_count": null,
+          "unexpected_count": null,
+          "unexpected_percent": null,
+          "observed_value": 62423,
+          "sample_unexpected": []
+        },
+        {
+          "expectation": "expect_column_values_to_not_be_null",
+          "column": "movieId",
+          "severity": "critical",
+          "success": true,
+          "element_count": 62423,
+          "unexpected_count": 0,
+          "unexpected_percent": 0.0,
+          "observed_value": null,
+          "sample_unexpected": []
+        },
+        {
+          "expectation": "expect_column_values_to_be_unique",
+          "column": "movieId",
+          "severity": "critical",
+          "success": true,
+          "element_count": 62423,
+          "unexpected_count": 0,
+          "unexpected_percent": 0.0,
+          "observed_value": null,
+          "sample_unexpected": []
+        },
+        {
+          "expectation": "expect_column_values_to_not_be_null",
+          "column": "title",
+          "severity": "critical",
+          "success": true,
+          "element_count": 62423,
+          "unexpected_count": 0,
+          "unexpected_percent": 0.0,
+          "observed_value": null,
+          "sample_unexpected": []
+        },
+        {
+          "expectation": "expect_column_values_to_match_regex",
+          "column": "title",
+          "severity": "warning",
+          "success": true,
+          "element_count": 62423,
+          "unexpected_count": 423,
+          "unexpected_percent": 0.6776348461304327,
+          "observed_value": null,
+          "sample_unexpected": [
+            "\"11'09\"\"01 - September 11 (2002)\"",
+            "\"\"\"Great Performances\"\" Cats (1998)\"",
+            "Millions Game, The (Das Millionenspiel)",
+            "Mona and the Time of Burning Love (Mona ja palavan rakkauden aika) (1983))",
+            "\"Diebuster \"\"Top wo Narae 2\"\" (2004)\""
+          ]
+        },
+        {
+          "expectation": "expect_column_values_to_not_be_null",
+          "column": "genres",
+          "severity": "warning",
+          "success": true,
+          "element_count": 62423,
+          "unexpected_count": 0,
+          "unexpected_percent": 0.0,
+          "observed_value": null,
+          "sample_unexpected": []
+        }
+      ]
+    },
+    "links": {
+      "table": "links",
+      "success": true,
+      "n_checks": 3,
+      "critical_failed": 0,
+      "warning_failed": 0,
+      "seconds": 0.54,
+      "checks": [
+        {
+          "expectation": "expect_column_values_to_not_be_null",
+          "column": "movieId",
+          "severity": "critical",
+          "success": true,
+          "element_count": 62423,
+          "unexpected_count": 0,
+          "unexpected_percent": 0.0,
+          "observed_value": null,
+          "sample_unexpected": []
+        },
+        {
+          "expectation": "expect_column_values_to_be_unique",
+          "column": "movieId",
+          "severity": "critical",
+          "success": true,
+          "element_count": 62423,
+          "unexpected_count": 0,
+          "unexpected_percent": 0.0,
+          "observed_value": null,
+          "sample_unexpected": []
+        },
+        {
+          "expectation": "expect_column_values_to_not_be_null",
+          "column": "tmdbId",
+          "severity": "warning",
+          "success": true,
+          "element_count": 62423,
+          "unexpected_count": 107,
+          "unexpected_percent": 0.1714111785720007,
+          "observed_value": null,
+          "sample_unexpected": [
+            "None",
+            "None",
+            "None",
+            "None",
+            "None"
+          ]
+        }
+      ]
+    },
+    "tmdb": {
+      "table": "tmdb",
+      "success": true,
+      "n_checks": 5,
+      "critical_failed": 0,
+      "warning_failed": 0,
+      "seconds": 1.05,
+      "checks": [
+        {
+          "expectation": "expect_table_row_count_to_be_between",
+          "column": null,
+          "severity": "critical",
+          "success": true,
+          "element_count": null,
+          "unexpected_count": null,
+          "unexpected_percent": null,
+          "observed_value": 45466,
+          "sample_unexpected": []
+        },
+        {
+          "expectation": "expect_column_values_to_not_be_null",
+          "column": "id",
+          "severity": "critical",
+          "success": true,
+          "element_count": 45466,
+          "unexpected_count": 0,
+          "unexpected_percent": 0.0,
+          "observed_value": null,
+          "sample_unexpected": []
+        },
+        {
+          "expectation": "expect_column_values_to_match_regex",
+          "column": "id",
+          "severity": "warning",
+          "success": true,
+          "element_count": 45466,
+          "unexpected_count": 3,
+          "unexpected_percent": 0.006598337219020807,
+          "observed_value": null,
+          "sample_unexpected": [
+            "1997-08-20",
+            "2012-09-29",
+            "2014-01-01"
+          ]
+        },
+        {
+          "expectation": "expect_column_values_to_be_unique",
+          "column": "id",
+          "severity": "warning",
+          "success": true,
+          "element_count": 45466,
+          "unexpected_count": 59,
+          "unexpected_percent": 0.12976729864074252,
+          "observed_value": null,
+          "sample_unexpected": [
+            "105045",
+            "105045",
+            "10991",
+            "10991",
+            "109962"
+          ]
+        },
+        {
+          "expectation": "expect_column_values_to_not_be_null",
+          "column": "overview",
+          "severity": "warning",
+          "success": true,
+          "element_count": 45466,
+          "unexpected_count": 954,
+          "unexpected_percent": 2.0982712356486166,
+          "observed_value": null,
+          "sample_unexpected": [
+            "None",
+            "None",
+            "None",
+            "None",
+            "None"
+          ]
+        }
+      ]
+    }
+  },
+  "cross_table_checks": [
+    {
+      "expectation": "ratings_movieId_in_movies",
+      "column": "movieId",
+      "severity": "critical",
+      "success": true,
+      "unexpected_count": 0,
+      "sample_unexpected": []
+    }
+  ]
+}

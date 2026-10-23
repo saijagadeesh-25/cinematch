@@ -10,3 +10,5 @@ derby.log
 .ipynb_checkpoints/
 .pytest_cache/
 *.zip
+logs/
+*.egg-info/

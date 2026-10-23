@@ -1,15 +1,35 @@
+paths:
+  raw_ratings: data/raw/ml-25m/ratings.csv
+  raw_movies: data/raw/ml-25m/movies.csv
+  raw_links: data/raw/ml-25m/links.csv
+  raw_tmdb: data/raw/tmdb/movies_metadata.csv
+  interim_dir: data/interim
+  processed_dir: data/processed
+  replay_dir: data/replay
+  reports_dir: reports
+
 data:
-  cutoff_date: "2019-01-01"     # ratings before -> training history, after -> weekly replay
-  replay_freq: "7D"
+  cutoff_date: "2019-01-01"     # ratings before -> training history, after -> weekly replay (UTC)
   dev_user_fraction: 0.2        # subsample for grid search; 1.0 for final run
+
 spark:
+  master: "local[*]"
   driver_memory: "6g"
   shuffle_partitions: 64
+  timezone: "UTC"
+
+validation:
+  min_timestamp: "1995-01-01"   # MovieLens started collecting ratings in 1995
+  tmdb_id_numeric_mostly: 0.999 # a handful of known malformed rows in movies_metadata.csv
+  tmdb_overview_mostly: 0.95
+  links_tmdb_mostly: 0.99
+
 als:
   rank: 64
   reg_param: 0.05
   max_iter: 15
   seed: 42
+
 eval:
   k: 10
   relevance_threshold: 4.0

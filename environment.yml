@@ -17,3 +17,4 @@ dependencies:
       - black
       - flake8
       - pre-commit
+      - -e .

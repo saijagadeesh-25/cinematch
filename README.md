@@ -1,0 +1,46 @@
+# CineMatch
+
+Personalized movie recommendation (Spark ALS) with semantic movie search, built as an
+end-to-end AIOps pipeline for DA3408. Runs fully on a laptop, no cloud services.
+
+## Setup
+
+```bash
+conda env create -f environment.yml
+conda activate cinematch
+pip install -e .
+export SPARK_LOCAL_IP=127.0.0.1
+dvc pull            # raw data from the local DVC remote
+```
+
+## Data pipeline (Phase 1)
+
+```
+data/raw  --ingest-->  data/interim  --validate-->  reports/validation  --transform-->  data/processed + data/replay
+```
+
+| Stage | Module | What it does |
+|---|---|---|
+| ingest | `cinematch.ingest.ingest` | Raw CSV -> Parquet with explicit schemas, logs rows/sec per table |
+| validate | `cinematch.validate.validate` | Great Expectations suites + referential check; stops the pipeline on critical failures |
+| transform | `cinematch.transform.transform` | Cleans titles/genres, joins TMDB metadata, splits ratings at `data.cutoff_date` into training history and weekly replay batches (UTC, Monday weeks) |
+
+```bash
+dvc repro           # run the pipeline (only changed stages re-run)
+dvc dag             # show the DAG
+dvc metrics show    # throughput, validation summary, split sizes
+pytest              # unit tests on a small synthetic dataset
+```
+
+Outputs:
+
+- `data/processed/movies.parquet` - catalogue with year, genres array, TMDB overview etc.
+- `data/processed/train_ratings.parquet` - ratings before the cutoff
+- `data/replay/week_start=YYYY-MM-DD/` - ratings after the cutoff, one folder per week
+- `reports/*.json` - metrics tracked by DVC; `reports/validation/raw_validation.json` has every expectation result
+- `logs/cinematch.log` - pipeline log
+
+## Data sources
+
+- MovieLens 25M - F. Maxwell Harper and Joseph A. Konstan. 2015. The MovieLens Datasets: History and Context. ACM TiiS 5(4).
+- The Movies Dataset (Kaggle, Rounak Banik) - TMDB metadata, CC BY 4.0. Covers movies up to mid-2017.

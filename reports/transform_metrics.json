@@ -1,0 +1,16 @@
+{
+  "cutoff_date": "2019-01-01",
+  "movies": 62423,
+  "movies_with_tmdb": 62316,
+  "movies_with_overview": 41992,
+  "train_ratings": 23799461,
+  "train_users": 156843,
+  "train_movies": 52057,
+  "replay_ratings": 1200634,
+  "replay_weeks": 47,
+  "replay_users": 10601,
+  "replay_new_users": 5698,
+  "replay_new_movies": 6990,
+  "seconds": 12.67,
+  "rows_per_sec": 1973338.8
+}

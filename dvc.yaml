@@ -1,0 +1,49 @@
+stages:
+  ingest:
+    cmd: python -m cinematch.ingest.ingest --params params.yaml
+    deps:
+      - src/cinematch/ingest
+      - src/cinematch/utils
+      - data/raw/ml-25m
+      - data/raw/tmdb
+    params:
+      - paths
+      - spark
+    outs:
+      - data/interim
+    metrics:
+      - reports/ingest_metrics.json:
+          cache: false
+
+  validate:
+    cmd: python -m cinematch.validate.validate --params params.yaml
+    deps:
+      - src/cinematch/validate
+      - src/cinematch/utils
+      - data/interim
+    params:
+      - validation
+    outs:
+      - reports/validation/raw_validation.json:
+          cache: false
+    metrics:
+      - reports/validation_metrics.json:
+          cache: false
+
+  transform:
+    cmd: python -m cinematch.transform.transform --params params.yaml
+    deps:
+      - src/cinematch/transform
+      - src/cinematch/utils
+      - data/interim
+      - reports/validation/raw_validation.json   # forces validate to run first
+    params:
+      - data.cutoff_date
+      - spark
+    outs:
+      - data/processed/movies.parquet
+      - data/processed/train_ratings.parquet
+      - data/replay
+    metrics:
+      - reports/transform_metrics.json:
+          cache: false

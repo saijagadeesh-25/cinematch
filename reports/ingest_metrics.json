@@ -1,0 +1,27 @@
+{
+  "tables": {
+    "ratings": {
+      "rows": 25000095,
+      "seconds": 8.487,
+      "rows_per_sec": 2945815.0
+    },
+    "movies": {
+      "rows": 62423,
+      "seconds": 0.553,
+      "rows_per_sec": 112823.3
+    },
+    "links": {
+      "rows": 62423,
+      "seconds": 0.379,
+      "rows_per_sec": 164780.2
+    },
+    "tmdb": {
+      "rows": 45466,
+      "seconds": 0.901,
+      "rows_per_sec": 50434.1
+    }
+  },
+  "total_rows": 25170407,
+  "total_seconds": 11.001,
+  "total_rows_per_sec": 2287928.2
+}

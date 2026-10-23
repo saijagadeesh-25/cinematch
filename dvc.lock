@@ -1,0 +1,135 @@
+schema: '2.0'
+stages:
+  ingest:
+    cmd: python -m cinematch.ingest.ingest --params params.yaml
+    deps:
+    - path: data/raw/ml-25m
+      hash: md5
+      md5: c3ce6309f6f0ec347a9e0a662c640021.dir
+      size: 1156670716
+      nfiles: 7
+    - path: data/raw/tmdb
+      hash: md5
+      md5: 0f22873fa48ec9551c6cfc1328ab7b45.dir
+      size: 41666176
+      nfiles: 3
+    - path: src/cinematch/ingest
+      hash: md5
+      md5: e2ec7b5b25df22e4b10d342b57812b98.dir
+      size: 14896
+      nfiles: 4
+    - path: src/cinematch/utils
+      hash: md5
+      md5: d20e9df8f8a929aa1feb23b875ea7a44.dir
+      size: 11432
+      nfiles: 6
+    params:
+      params.yaml:
+        paths:
+          raw_ratings: data/raw/ml-25m/ratings.csv
+          raw_movies: data/raw/ml-25m/movies.csv
+          raw_links: data/raw/ml-25m/links.csv
+          raw_tmdb: data/raw/tmdb/movies_metadata.csv
+          interim_dir: data/interim
+          processed_dir: data/processed
+          replay_dir: data/replay
+          reports_dir: reports
+        spark:
+          master: local[*]
+          driver_memory: 6g
+          shuffle_partitions: 64
+          timezone: UTC
+    outs:
+    - path: data/interim
+      hash: md5
+      md5: a41324d0ff512a141712edde1d888d36.dir
+      size: 177470464
+      nfiles: 54
+    - path: reports/ingest_metrics.json
+      hash: md5
+      md5: 7d94bc238d232c4127ef3cbbc49280d7
+      size: 505
+  validate:
+    cmd: python -m cinematch.validate.validate --params params.yaml
+    deps:
+    - path: data/interim
+      hash: md5
+      md5: a41324d0ff512a141712edde1d888d36.dir
+      size: 177470464
+      nfiles: 54
+    - path: src/cinematch/utils
+      hash: md5
+      md5: d20e9df8f8a929aa1feb23b875ea7a44.dir
+      size: 11432
+      nfiles: 6
+    - path: src/cinematch/validate
+      hash: md5
+      md5: da567ff7bf44d771d9f0a2d9c307461e.dir
+      size: 30035
+      nfiles: 6
+    params:
+      params.yaml:
+        validation:
+          min_timestamp: '1995-01-01'
+          tmdb_id_numeric_mostly: 0.999
+          tmdb_overview_mostly: 0.95
+          links_tmdb_mostly: 0.99
+    outs:
+    - path: reports/validation/raw_validation.json
+      hash: md5
+      md5: 9042901f177afcdae46fc781751db9ec
+      size: 9621
+    - path: reports/validation_metrics.json
+      hash: md5
+      md5: aade86c13616ea8747200962837c9055
+      size: 109
+  transform:
+    cmd: python -m cinematch.transform.transform --params params.yaml
+    deps:
+    - path: data/interim
+      hash: md5
+      md5: a41324d0ff512a141712edde1d888d36.dir
+      size: 177470464
+      nfiles: 54
+    - path: reports/validation/raw_validation.json
+      hash: md5
+      md5: 9042901f177afcdae46fc781751db9ec
+      size: 9621
+    - path: src/cinematch/transform
+      hash: md5
+      md5: 8d3a57f1d09a953f07405562c2bd2e61.dir
+      size: 21337
+      nfiles: 4
+    - path: src/cinematch/utils
+      hash: md5
+      md5: d20e9df8f8a929aa1feb23b875ea7a44.dir
+      size: 11432
+      nfiles: 6
+    params:
+      params.yaml:
+        data.cutoff_date: '2019-01-01'
+        spark:
+          master: local[*]
+          driver_memory: 6g
+          shuffle_partitions: 64
+          timezone: UTC
+    outs:
+    - path: data/processed/movies.parquet
+      hash: md5
+      md5: 4cac04e5b369867ba159d3c0c97e51cc.dir
+      size: 13553003
+      nfiles: 4
+    - path: data/processed/train_ratings.parquet
+      hash: md5
+      md5: 13f3be97741d8293277395f23c3e97f1.dir
+      size: 314321716
+      nfiles: 42
+    - path: data/replay
+      hash: md5
+      md5: 68b20e010d61da8557eb292fe81c8dd8.dir
+      size: 18850727
+      nfiles: 96
+    - path: reports/transform_metrics.json
+      hash: md5
+      md5: 67e20b2a202cd0aa8a117b6159cc6378
+      size: 375
