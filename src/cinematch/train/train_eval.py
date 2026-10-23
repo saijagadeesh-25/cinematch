@@ -10,6 +10,7 @@ Run:  python -m cinematch.train.train_eval --params params.yaml
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 from typing import Any
 
@@ -53,7 +54,12 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
         data, params, params["als"], titles, run_name="train_eval", user_fraction=fraction
     )
     k = int(params["eval"].get("k", 10))
-    headline = {name.format(k=k): result["metrics"].get(name.format(k=k)) for name in HEADLINE}
+    headline = {}
+    for name in HEADLINE:
+        value = result["metrics"].get(name.format(k=k))
+        # JSON has no NaN; RMSE is undefined for implicit models
+        is_nan = isinstance(value, float) and math.isnan(value)
+        headline[name.format(k=k)] = None if is_nan else value
     headline["mlflow_run_id"] = result["run_id"]
     write_json(resolve_path(params["paths"]["reports_dir"]) / "train_eval_metrics.json", headline)
     log.info("train_eval done, MLflow run %s", result["run_id"])

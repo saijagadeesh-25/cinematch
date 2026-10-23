@@ -31,9 +31,13 @@ train:
   checkpoint_dir: data/tmp/spark-checkpoints
 
 als:
+  implicit_prefs: false         # true = implicit-feedback ALS (ranking), false = explicit (ratings)
+  alpha: 10.0                   # implicit only: confidence = 1 + alpha * |rating - implicit_center|
+  implicit_center: 3.0          # ratings above -> liked, at/below -> disliked
   rank: 64
   reg_param: 0.05
   max_iter: 15
+  min_item_ratings: 20          # only recommend movies with at least this many training ratings
   seed: 42
 
 popularity:
@@ -47,10 +51,12 @@ eval:
   batch_size: 512
   seed: 42
 
-grid:
+grid:                           # every list is a search axis overriding als:
   user_fraction: 0.2
-  rank: [32, 64, 128]
+  implicit_prefs: [false, true]
+  rank: [64]
   reg_param: [0.01, 0.05, 0.1]
+  alpha: [1.0, 10.0, 40.0]      # ignored for explicit runs
 
 mlflow:
   tracking_uri: http://127.0.0.1:5000

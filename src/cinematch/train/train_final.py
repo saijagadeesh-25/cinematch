@@ -20,7 +20,12 @@ from typing import Any
 import mlflow
 import numpy as np
 
-from cinematch.train.als_model import fit_als, to_factor_model
+from cinematch.train.als_model import (
+    candidate_items,
+    fit_als,
+    restrict_items,
+    to_factor_model,
+)
 from cinematch.train.experiment import TRAIN_DATA, load_inputs, training_spark
 from cinematch.train.popularity import fit_popularity
 from cinematch.utils.config import load_params, resolve_path, write_json
@@ -67,6 +72,9 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
         model = fit_als(ratings, params["als"])
         factors = to_factor_model(model)
         fit_seconds = time.perf_counter() - start
+        min_ratings = int(params["als"].get("min_item_ratings", 0))
+        if min_ratings > 0:
+            factors = restrict_items(factors, candidate_items(pop.counts_by_item(), min_ratings))
 
         np.savez_compressed(
             out,
@@ -79,6 +87,8 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
             pop_counts=pop.counts,
             global_mean=np.array(pop.global_mean),
             reg_param=np.array(float(params["als"]["reg_param"])),
+            implicit_prefs=np.array(bool(params["als"].get("implicit_prefs", False))),
+            min_item_ratings=np.array(int(params["als"].get("min_item_ratings", 0))),
             trained_until=np.array(str(params["data"]["cutoff_date"])),
         )
         size_mb = out.stat().st_size / 1e6

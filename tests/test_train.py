@@ -147,3 +147,46 @@ def test_train_eval_fails_fast_without_server(train_params, monkeypatch):
 
     with pytest.raises(TrackingUnavailableError, match="mlflow server"):
         setup_mlflow(train_params)
+
+
+def test_implicit_als_ranks_well_and_skips_rmse(spark, train_params):
+    train_params["als"].update(
+        {"implicit_prefs": True, "alpha": 10.0, "implicit_center": 3.0, "min_item_ratings": 5}
+    )
+    out = train_eval.run(train_params)
+
+    assert out["als_warm_ndcg_at_5"] > 1.5 * out["pop_warm_ndcg_at_5"]
+    assert out["als_rmse"] is None  # undefined for implicit models -> null in the JSON
+
+
+def test_restrict_items_keeps_only_candidates():
+    from cinematch.train.als_model import FactorModel, candidate_items, restrict_items
+    from cinematch.train.scoring import IdIndex
+
+    fm = FactorModel(
+        users=IdIndex([1]),
+        user_factors=np.ones((1, 2), dtype=np.float32),
+        items=IdIndex([10, 20, 30]),
+        item_factors=np.arange(6, dtype=np.float32).reshape(3, 2),
+    )
+    allowed = candidate_items({10: 50, 20: 3, 30: 20}, min_ratings=20)
+    small = restrict_items(fm, allowed)
+    assert small.items.ids.tolist() == [10, 30]
+    assert small.item_factors.tolist() == [[0, 1], [4, 5]]
+
+
+def test_grid_combinations_dedupes_alpha_for_explicit():
+    from cinematch.train.grid import grid_combinations
+
+    gcfg = {
+        "user_fraction": 0.2,
+        "implicit_prefs": [False, True],
+        "rank": [64],
+        "reg_param": [0.01, 0.05, 0.1],
+        "alpha": [1.0, 10.0, 40.0],
+    }
+    combos = grid_combinations(gcfg, {"rank": 32, "alpha": 10.0, "max_iter": 15})
+    explicit = [c for c in combos if not c["implicit_prefs"]]
+    implicit = [c for c in combos if c["implicit_prefs"]]
+    assert len(explicit) == 3 and all("alpha" not in c for c in explicit)
+    assert len(implicit) == 9 and all(c["rank"] == 64 and c["max_iter"] == 15 for c in combos)

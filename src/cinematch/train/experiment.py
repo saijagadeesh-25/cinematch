@@ -19,7 +19,12 @@ import matplotlib.pyplot as plt  # noqa: E402
 import mlflow  # noqa: E402
 from pyspark.sql import DataFrame, SparkSession  # noqa: E402
 
-from cinematch.train.als_model import fit_als, to_factor_model  # noqa: E402
+from cinematch.train.als_model import (  # noqa: E402
+    candidate_items,
+    fit_als,
+    restrict_items,
+    to_factor_model,
+)
 from cinematch.train.evaluation import EvalData, evaluate, sample_report  # noqa: E402
 from cinematch.train.split import sample_users  # noqa: E402
 from cinematch.utils.config import get_spark, resolve_path  # noqa: E402
@@ -123,17 +128,25 @@ def run_als_experiment(
         model = fit_als(data.train_df, als_params)
         factors = to_factor_model(model)
         fit_seconds = time.perf_counter() - start
+        n_items_total = len(factors.items)
+        min_ratings = int(als_params.get("min_item_ratings", 0))
+        if min_ratings > 0:
+            allowed = candidate_items(data.pop.counts_by_item(), min_ratings)
+            factors = restrict_items(factors, allowed)
         log.info(
-            "ALS rank=%s reg=%s fitted in %.1fs (%d users x %d items)",
+            "ALS %s rank=%s reg=%s alpha=%s fitted in %.1fs (%d users x %d items)",
+            "implicit" if als_params.get("implicit_prefs") else "explicit",
             als_params.get("rank"),
             als_params.get("reg_param"),
+            als_params.get("alpha") if als_params.get("implicit_prefs") else "-",
             fit_seconds,
             len(factors.users),
             len(factors.items),
         )
 
         start = time.perf_counter()
-        result = evaluate(model, factors, data, params)
+        implicit = bool(als_params.get("implicit_prefs", False))
+        result = evaluate(model, factors, data, params, implicit=implicit)
         eval_seconds = time.perf_counter() - start
 
         metrics = dict(result["metrics"])
@@ -142,7 +155,8 @@ def run_als_experiment(
                 "fit_seconds": fit_seconds,
                 "eval_seconds": eval_seconds,
                 "factor_users": len(factors.users),
-                "factor_items": len(factors.items),
+                "factor_items": n_items_total,
+                "candidate_items": len(factors.items),
                 "ndcg_lift_over_popularity": metrics.get(f"als_warm_ndcg_at_{k}", 0.0)
                 - metrics.get(f"pop_warm_ndcg_at_{k}", 0.0),
             }

@@ -1,5 +1,7 @@
 """Hyperparameter grid for ALS (not a DVC stage - run it by hand while experimenting).
 
+Every list under `grid:` in params.yaml (except user_fraction) is a search axis and
+overrides the matching `als:` key, e.g. implicit_prefs: [false, true], rank: [64].
 All runs share one train/validation split and one user sample (grid.user_fraction),
 so they're directly comparable. They're logged as nested MLflow runs under one
 parent run; compare them in the MLflow UI, then copy the winner into params.yaml.
@@ -27,12 +29,37 @@ from cinematch.utils.tracking import TrackingUnavailableError, setup_mlflow, sta
 log = get_logger("cinematch.grid")
 
 
+def grid_combinations(gcfg: dict[str, Any], base: dict[str, Any]) -> list[dict[str, Any]]:
+    """Cartesian product of the list-valued grid keys, applied on top of the als: params.
+
+    alpha only matters for implicit ALS, so explicit combos that differ only in alpha
+    are collapsed into one run.
+    """
+    axes = {k: v for k, v in gcfg.items() if k != "user_fraction" and isinstance(v, list)}
+    combos, seen = [], set()
+    for values in itertools.product(*axes.values()):
+        als = {**base, **dict(zip(axes, values))}
+        if not als.get("implicit_prefs", False):
+            als.pop("alpha", None)
+        key = tuple(sorted((k, str(v)) for k, v in als.items()))
+        if key not in seen:
+            seen.add(key)
+            combos.append(als)
+    return combos
+
+
+def _run_name(als: dict[str, Any]) -> str:
+    mode = f"implicit-a{als.get('alpha')}" if als.get("implicit_prefs") else "explicit"
+    return f"{mode}-rank{als.get('rank')}-reg{als.get('reg_param')}"
+
+
 def run(params: dict[str, Any]) -> pd.DataFrame:
     setup_mlflow(params)
     gcfg = params["grid"]
     fraction = float(gcfg.get("user_fraction", 0.2))
     k = int(params["eval"].get("k", 10))
-    ranks, regs = gcfg["rank"], gcfg["reg_param"]
+    combos = grid_combinations(gcfg, params["als"])
+    log.info("grid: %d runs on %.0f%% of users", len(combos), 100 * fraction)
 
     spark = training_spark(params, "cinematch-grid")
     ratings, titles = load_inputs(spark, params, fraction)
@@ -43,40 +70,46 @@ def run(params: dict[str, Any]) -> pd.DataFrame:
     with mlflow.start_run(run_name=f"grid-{stamp}") as parent:
         mlflow.set_tags({**standard_tags(params, "data/processed/train_ratings.parquet"),
                          "run_kind": "grid_parent"})  # fmt: skip
-        mlflow.log_params({"grid_rank": str(ranks), "grid_reg_param": str(regs),
-                           "user_fraction": fraction})  # fmt: skip
-        for rank, reg in itertools.product(ranks, regs):
-            als_params = {**params["als"], "rank": rank, "reg_param": reg}
+        mlflow.log_params({f"grid_{key}": str(val) for key, val in gcfg.items()})
+        mlflow.log_param("grid_runs", len(combos))
+        for als_params in combos:
             res = run_als_experiment(
-                data, params, als_params, titles, f"rank{rank}-reg{reg}", fraction, nested=True
+                data, params, als_params, titles, _run_name(als_params), fraction, nested=True
             )
             m = res["metrics"]
             rows.append(
                 {
-                    "rank": rank,
-                    "reg_param": reg,
+                    "mode": "implicit" if als_params.get("implicit_prefs") else "explicit",
+                    "rank": als_params.get("rank"),
+                    "reg_param": als_params.get("reg_param"),
+                    "alpha": als_params.get("alpha", "-"),
+                    "min_item_ratings": als_params.get("min_item_ratings", 0),
                     f"ndcg_at_{k}": m.get(f"als_warm_ndcg_at_{k}"),
                     f"precision_at_{k}": m.get(f"als_warm_precision_at_{k}"),
                     "rmse": m.get("als_rmse"),
                     f"coverage_at_{k}": m.get(f"als_warm_coverage_at_{k}"),
+                    "pop_percentile": m.get(f"als_warm_pop_percentile_at_{k}"),
+                    f"popularity_ndcg_at_{k}": m.get(f"pop_warm_ndcg_at_{k}"),
                     "fit_seconds": round(m.get("fit_seconds", 0.0), 1),
                     "run_id": res["run_id"],
                 }
             )
         table = pd.DataFrame(rows).sort_values(f"ndcg_at_{k}", ascending=False)
         best = table.iloc[0]
-        mlflow.log_metrics({f"best_ndcg_at_{k}": float(best[f"ndcg_at_{k}"]),
-                            "best_rank": float(best["rank"]),
-                            "best_reg_param": float(best["reg_param"])})  # fmt: skip
+        mlflow.log_metric(f"best_ndcg_at_{k}", float(best[f"ndcg_at_{k}"]))
+        mlflow.set_tag("best_run_id", best["run_id"])
         out = resolve_path(params["paths"]["reports_dir"]) / "grid_results.csv"
         out.parent.mkdir(parents=True, exist_ok=True)
         table.to_csv(out, index=False)
         mlflow.log_artifact(str(out))
         log.info("grid parent run %s\n%s", parent.info.run_id, table.to_string(index=False))
         log.info(
-            "best: rank=%s reg_param=%s -> put these under als: in params.yaml",
+            "best by NDCG@%d: %s rank=%s reg=%s alpha=%s -> copy into als: in params.yaml",
+            k,
+            best["mode"],
             best["rank"],
             best["reg_param"],
+            best["alpha"],
         )
     return table
 

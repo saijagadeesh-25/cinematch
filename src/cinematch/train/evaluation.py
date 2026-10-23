@@ -132,7 +132,11 @@ def _rmse(als_model: ALSModel, pop: PopularityModel, val_df: DataFrame) -> dict[
 
 
 def evaluate(
-    als_model: ALSModel, factors: FactorModel, data: EvalData, params: dict[str, Any]
+    als_model: ALSModel,
+    factors: FactorModel,
+    data: EvalData,
+    params: dict[str, Any],
+    implicit: bool = False,
 ) -> dict[str, Any]:
     """Score ALS and the baseline on the evaluation users. Returns metrics + curves."""
     ecfg = params["eval"]
@@ -174,7 +178,11 @@ def evaluate(
         metrics[f"{group}_pop_percentile_at_{k}"] = mean_popularity_percentile(
             recs[group], k, data.pop_percentiles
         )
-    metrics.update(_rmse(als_model, data.pop, data.val_df))
+    if implicit:
+        # implicit ALS predicts preference scores, not ratings - RMSE would be meaningless
+        metrics.update({"als_rmse": float("nan"), "pop_rmse": float("nan"), "rmse_pairs": 0})
+    else:
+        metrics.update(_rmse(als_model, data.pop, data.val_df))
 
     log.info(
         "NDCG@%d  ALS %.4f vs popularity %.4f (warm users) | cold users (popularity) %.4f | "
