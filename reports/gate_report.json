@@ -1,0 +1,41 @@
+{
+  "passed": true,
+  "checks": {
+    "loads_without_spark": {
+      "passed": true,
+      "detail": "spark session started: False; pyspark in requirements: False"
+    },
+    "known_user_recs": {
+      "passed": true,
+      "detail": "50/50 users got 10 valid movies"
+    },
+    "excludes_seen": {
+      "passed": true,
+      "detail": "overlap after excluding: set()"
+    },
+    "fold_in_recs": {
+      "passed": true,
+      "detail": "strategy=fold_in, 10 movies, rated excluded"
+    },
+    "popularity_fallback": {
+      "passed": true,
+      "detail": "strategy=popularity, 10 movies"
+    },
+    "rejects_bad_input": {
+      "passed": true,
+      "detail": "3/3 bad requests rejected"
+    },
+    "fold_in_matches_training": {
+      "passed": true,
+      "detail": "median cosine 1.000 over 20 users (min 0.8)"
+    },
+    "latency": {
+      "passed": true,
+      "detail": "p50 1.38 ms, p95 1.42 ms (limit 200.0)"
+    },
+    "beats_popularity": {
+      "passed": true,
+      "detail": "ALS NDCG@10 0.0877 vs popularity 0.0319"
+    }
+  }
+}

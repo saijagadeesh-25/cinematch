@@ -1,0 +1,8 @@
+{
+  "passed": true,
+  "checks_passed": 9,
+  "checks_total": 9,
+  "latency_p50_ms": 1.382,
+  "latency_p95_ms": 1.422,
+  "fold_in_cosine": 0.9999
+}
