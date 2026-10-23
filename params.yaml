@@ -35,7 +35,7 @@ als:
   alpha: 10.0                   # implicit only: confidence = 1 + alpha * |rating - implicit_center|
   implicit_center: 3.0          # ratings above -> liked, at/below -> disliked
   rank: 64
-  reg_param: 0.05
+  reg_param: 0.1
   max_iter: 15
   min_item_ratings: 20          # only recommend movies with at least this many training ratings
   seed: 42
