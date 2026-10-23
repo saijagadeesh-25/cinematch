@@ -15,8 +15,8 @@ stages:
       nfiles: 3
     - path: src/cinematch/ingest
       hash: md5
-      md5: e2ec7b5b25df22e4b10d342b57812b98.dir
-      size: 14896
+      md5: 558b55bec112eca757d3bb57ffe796ed.dir
+      size: 14986
       nfiles: 4
     - path: src/cinematch/utils
       hash: md5
@@ -42,20 +42,20 @@ stages:
     outs:
     - path: data/interim
       hash: md5
-      md5: a41324d0ff512a141712edde1d888d36.dir
-      size: 177470464
+      md5: a56e26506f27815958cf3a53bbeaa46b.dir
+      size: 177470345
       nfiles: 54
     - path: reports/ingest_metrics.json
       hash: md5
-      md5: 7d94bc238d232c4127ef3cbbc49280d7
-      size: 505
+      md5: 0aa2a0d533a44886e3bbf186dbaa3705
+      size: 504
   validate:
     cmd: python -m cinematch.validate.validate --params params.yaml
     deps:
     - path: data/interim
       hash: md5
-      md5: a41324d0ff512a141712edde1d888d36.dir
-      size: 177470464
+      md5: a56e26506f27815958cf3a53bbeaa46b.dir
+      size: 177470345
       nfiles: 54
     - path: src/cinematch/utils
       hash: md5
@@ -77,24 +77,24 @@ stages:
     outs:
     - path: reports/validation/raw_validation.json
       hash: md5
-      md5: 9042901f177afcdae46fc781751db9ec
-      size: 9621
+      md5: d038b2515dc8fa045d698c4a8dabf935
+      size: 9566
     - path: reports/validation_metrics.json
       hash: md5
-      md5: aade86c13616ea8747200962837c9055
+      md5: 4eaee2258fe193da3565384707fc3230
       size: 109
   transform:
     cmd: python -m cinematch.transform.transform --params params.yaml
     deps:
     - path: data/interim
       hash: md5
-      md5: a41324d0ff512a141712edde1d888d36.dir
-      size: 177470464
+      md5: a56e26506f27815958cf3a53bbeaa46b.dir
+      size: 177470345
       nfiles: 54
     - path: reports/validation/raw_validation.json
       hash: md5
-      md5: 9042901f177afcdae46fc781751db9ec
-      size: 9621
+      md5: d038b2515dc8fa045d698c4a8dabf935
+      size: 9566
     - path: src/cinematch/transform
       hash: md5
       md5: 8d3a57f1d09a953f07405562c2bd2e61.dir
@@ -116,20 +116,20 @@ stages:
     outs:
     - path: data/processed/movies.parquet
       hash: md5
-      md5: 4cac04e5b369867ba159d3c0c97e51cc.dir
-      size: 13553003
+      md5: 2d57d8ad5e0bdd6324888fcbb3e2941b.dir
+      size: 13553108
       nfiles: 4
     - path: data/processed/train_ratings.parquet
       hash: md5
-      md5: 13f3be97741d8293277395f23c3e97f1.dir
+      md5: c799b324e41b927bd5f67b50dfdddc79.dir
       size: 314321716
       nfiles: 42
     - path: data/replay
       hash: md5
-      md5: 68b20e010d61da8557eb292fe81c8dd8.dir
+      md5: 47a6384b89c5904aaa3c62671d23c743.dir
       size: 18850727
       nfiles: 96
     - path: reports/transform_metrics.json
       hash: md5
-      md5: 67e20b2a202cd0aa8a117b6159cc6378
+      md5: c75aadb212f41c4de5a98c93a799b77a
       size: 375

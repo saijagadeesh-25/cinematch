@@ -1,6 +1,6 @@
 {
   "success": true,
-  "seconds": 19.55,
+  "seconds": 21.61,
   "tables": {
     "ratings": {
       "table": "ratings",
@@ -8,7 +8,7 @@
       "n_checks": 8,
       "critical_failed": 0,
       "warning_failed": 0,
-      "seconds": 15.72,
+      "seconds": 17.67,
       "checks": [
         {
           "expectation": "expect_table_row_count_to_be_between",
@@ -109,7 +109,7 @@
       "n_checks": 6,
       "critical_failed": 0,
       "warning_failed": 0,
-      "seconds": 1.08,
+      "seconds": 1.28,
       "checks": [
         {
           "expectation": "expect_table_row_count_to_be_between",
@@ -161,15 +161,15 @@
           "severity": "warning",
           "success": true,
           "element_count": 62423,
-          "unexpected_count": 423,
-          "unexpected_percent": 0.6776348461304327,
+          "unexpected_count": 412,
+          "unexpected_percent": 0.6600131361837784,
           "observed_value": null,
           "sample_unexpected": [
-            "\"11'09\"\"01 - September 11 (2002)\"",
-            "\"\"\"Great Performances\"\" Cats (1998)\"",
             "Millions Game, The (Das Millionenspiel)",
             "Mona and the Time of Burning Love (Mona ja palavan rakkauden aika) (1983))",
-            "\"Diebuster \"\"Top wo Narae 2\"\" (2004)\""
+            "Terrible Joe Moran",
+            "The Court-Martial of Jackie Robinson",
+            "In Our Garden"
           ]
         },
         {
@@ -191,7 +191,7 @@
       "n_checks": 3,
       "critical_failed": 0,
       "warning_failed": 0,
-      "seconds": 0.54,
+      "seconds": 0.57,
       "checks": [
         {
           "expectation": "expect_column_values_to_not_be_null",
@@ -240,7 +240,7 @@
       "n_checks": 5,
       "critical_failed": 0,
       "warning_failed": 0,
-      "seconds": 1.05,
+      "seconds": 1.04,
       "checks": [
         {
           "expectation": "expect_table_row_count_to_be_between",

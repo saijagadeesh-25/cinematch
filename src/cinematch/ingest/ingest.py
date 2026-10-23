@@ -68,7 +68,7 @@ TMDB_COLUMNS = [
 
 def read_csv(spark: SparkSession, path: str, schema: T.StructType | None = None) -> DataFrame:
     """Read a CSV with a header. Without a schema every column is read as a string."""
-    reader = spark.read.option("header", True).option("mode", "PERMISSIVE")
+    reader = spark.read.option("header", True).option("escape", "\"").option("mode", "PERMISSIVE")
     if schema is not None:
         reader = reader.schema(schema)
     return reader.csv(path)
