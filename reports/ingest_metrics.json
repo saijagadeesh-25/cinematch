@@ -2,26 +2,26 @@
   "tables": {
     "ratings": {
       "rows": 25000095,
-      "seconds": 9.001,
-      "rows_per_sec": 2777626.0
+      "seconds": 9.579,
+      "rows_per_sec": 2609835.8
     },
     "movies": {
       "rows": 62423,
-      "seconds": 0.664,
-      "rows_per_sec": 94047.1
+      "seconds": 0.692,
+      "rows_per_sec": 90216.4
     },
     "links": {
       "rows": 62423,
-      "seconds": 0.351,
-      "rows_per_sec": 177777.8
+      "seconds": 0.49,
+      "rows_per_sec": 127477.0
     },
     "tmdb": {
       "rows": 45466,
-      "seconds": 0.916,
-      "rows_per_sec": 49620.0
+      "seconds": 1.251,
+      "rows_per_sec": 36348.5
     }
   },
   "total_rows": 25170407,
-  "total_seconds": 11.631,
-  "total_rows_per_sec": 2164064.7
+  "total_seconds": 13.11,
+  "total_rows_per_sec": 1919945.0
 }

@@ -1,6 +1,6 @@
 {
   "success": true,
-  "seconds": 21.61,
+  "seconds": 24.37,
   "tables": {
     "ratings": {
       "table": "ratings",
@@ -8,7 +8,7 @@
       "n_checks": 8,
       "critical_failed": 0,
       "warning_failed": 0,
-      "seconds": 17.67,
+      "seconds": 18.93,
       "checks": [
         {
           "expectation": "expect_table_row_count_to_be_between",
@@ -109,7 +109,7 @@
       "n_checks": 6,
       "critical_failed": 0,
       "warning_failed": 0,
-      "seconds": 1.28,
+      "seconds": 1.59,
       "checks": [
         {
           "expectation": "expect_table_row_count_to_be_between",
@@ -191,7 +191,7 @@
       "n_checks": 3,
       "critical_failed": 0,
       "warning_failed": 0,
-      "seconds": 0.57,
+      "seconds": 0.95,
       "checks": [
         {
           "expectation": "expect_column_values_to_not_be_null",
@@ -240,7 +240,7 @@
       "n_checks": 5,
       "critical_failed": 0,
       "warning_failed": 0,
-      "seconds": 1.04,
+      "seconds": 1.69,
       "checks": [
         {
           "expectation": "expect_table_row_count_to_be_between",
