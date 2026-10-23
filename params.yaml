@@ -1,0 +1,15 @@
+data:
+  cutoff_date: "2019-01-01"     # ratings before -> training history, after -> weekly replay
+  replay_freq: "7D"
+  dev_user_fraction: 0.2        # subsample for grid search; 1.0 for final run
+spark:
+  driver_memory: "6g"
+  shuffle_partitions: 64
+als:
+  rank: 64
+  reg_param: 0.05
+  max_iter: 15
+  seed: 42
+eval:
+  k: 10
+  relevance_threshold: 4.0

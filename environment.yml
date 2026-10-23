@@ -1,0 +1,19 @@
+name: cinematch
+channels: [conda-forge]
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - pyspark[connect]==4.2.0
+      - pandas<3.0
+      - pyarrow
+      - numpy
+      - mlflow
+      - dvc
+      - great_expectations
+      - pyyaml
+      - python-dotenv
+      - pytest
+      - black
+      - flake8
+      - pre-commit

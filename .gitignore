@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.env
+*.key
+mlruns/
+mlartifacts/
+spark-warehouse/
+metastore_db/
+derby.log
+.ipynb_checkpoints/
+.pytest_cache/
+*.zip
