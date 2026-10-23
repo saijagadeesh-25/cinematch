@@ -35,6 +35,9 @@ def test_ingest_keeps_types_and_leading_zeros(spark, params):
         "rating": "double",
         "timestamp": "bigint",
     }
+    movies = spark.read.parquet(str(interim / "movies"))
+    assert movies.filter("movieId = 4").first().title == '"Great Performances" Cats (1998)'
+
     links = spark.read.parquet(str(interim / "links"))
     assert links.filter("movieId = 1").first().imdbId == "0114709"
 

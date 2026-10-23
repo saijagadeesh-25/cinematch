@@ -41,7 +41,7 @@ MOVIES = [
     (1, "Toy Story (1995)", "Adventure|Animation|Children|Comedy|Fantasy"),
     (2, "Jumanji (1995)", "Adventure|Children|Fantasy"),
     (3, "American President, The (1995)", "Comedy|Drama|Romance"),
-    (4, "Some Untitled Thing", "(no genres listed)"),
+    (4, '"Great Performances" Cats (1998)', "(no genres listed)"),
     (5, "Heat (1995)", "Action|Crime|Thriller"),
 ]
 
