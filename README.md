@@ -40,6 +40,28 @@ Outputs:
 - `reports/*.json` - metrics tracked by DVC; `reports/validation/raw_validation.json` has every expectation result
 - `logs/cinematch.log` - pipeline log
 
+## Training (Phase 3)
+
+Start the MLflow tracking server once per session (separate terminal, from the repo root):
+
+```bash
+mlflow server --backend-store-uri sqlite:///mlflow.db --artifacts-destination ./mlartifacts \
+  --host 127.0.0.1 --port 5000
+```
+
+```
+data/processed/train_ratings.parquet --train_eval--> reports/train_eval_metrics.json --train_final--> models/als_factors.npz
+```
+
+| Stage / script | What it does |
+|---|---|
+| `train_eval` (DVC) | Time-based holdout: fit popularity + ALS on ratings before `train.val_start`, evaluate on `val_start..cutoff` (Precision/Recall/NDCG/hit-rate@k, RMSE, coverage, popularity bias), log to MLflow |
+| `train_final` (DVC) | Refit on all pre-cutoff ratings with the chosen `als:` params, save factors + popularity table, log to MLflow (tagged with the eval run id) |
+| `python -m cinematch.train.grid` | ALS rank x regParam grid on a 20% user sample, nested MLflow runs, writes `reports/grid_results.csv` |
+
+Every MLflow run is tagged with the Git commit, a dirty-tree flag and the DVC md5 of the training data.
+Top-k selection (`cinematch.train.scoring`) is plain NumPy and is reused at serving time.
+
 ## Data sources
 
 - MovieLens 25M - F. Maxwell Harper and Joseph A. Konstan. 2015. The MovieLens Datasets: History and Context. ACM TiiS 5(4).

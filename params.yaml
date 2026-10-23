@@ -7,10 +7,10 @@ paths:
   processed_dir: data/processed
   replay_dir: data/replay
   reports_dir: reports
+  model_dir: models
 
 data:
   cutoff_date: "2019-01-01"     # ratings before -> training history, after -> weekly replay (UTC)
-  dev_user_fraction: 0.2        # subsample for grid search; 1.0 for final run
 
 spark:
   master: "local[*]"
@@ -24,12 +24,34 @@ validation:
   tmdb_overview_mostly: 0.95
   links_tmdb_mostly: 0.99
 
+train:
+  val_start: "2018-07-01"       # offline eval: fit on < val_start, evaluate on val_start..cutoff
+  user_fraction: 1.0            # users used by train_eval (grid uses grid.user_fraction)
+  final_user_fraction: 1.0      # users used by train_final
+  checkpoint_dir: data/tmp/spark-checkpoints
+
 als:
   rank: 64
   reg_param: 0.05
   max_iter: 15
   seed: 42
 
+popularity:
+  prior_votes: 50               # Bayesian average: m in v/(v+m)*R + m/(v+m)*C
+
 eval:
   k: 10
-  relevance_threshold: 4.0
+  k_values: [1, 5, 10, 20]
+  relevance_threshold: 4.0      # validation rating >= 4 counts as "liked"
+  max_eval_users: 20000         # cap so evaluation stays a few minutes on a laptop
+  batch_size: 512
+  seed: 42
+
+grid:
+  user_fraction: 0.2
+  rank: [32, 64, 128]
+  reg_param: [0.01, 0.05, 0.1]
+
+mlflow:
+  tracking_uri: http://127.0.0.1:5000
+  experiment: cinematch-recsys

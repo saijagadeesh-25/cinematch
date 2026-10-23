@@ -47,3 +47,36 @@ stages:
     metrics:
       - reports/transform_metrics.json:
           cache: false
+
+  train_eval:
+    cmd: python -m cinematch.train.train_eval --params params.yaml
+    deps:
+      - src/cinematch/train
+      - src/cinematch/utils
+      - data/processed/train_ratings.parquet
+      - data/processed/movies.parquet
+    params:
+      - train
+      - als
+      - popularity
+      - eval
+    metrics:
+      - reports/train_eval_metrics.json:
+          cache: false
+
+  train_final:
+    cmd: python -m cinematch.train.train_final --params params.yaml
+    deps:
+      - src/cinematch/train
+      - src/cinematch/utils
+      - data/processed/train_ratings.parquet
+      - reports/train_eval_metrics.json   # final fit only after evaluation ran
+    params:
+      - als
+      - popularity
+      - train.final_user_fraction
+    outs:
+      - models/als_factors.npz
+    metrics:
+      - reports/train_final_metrics.json:
+          cache: false

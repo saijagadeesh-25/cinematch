@@ -12,3 +12,5 @@ derby.log
 *.zip
 logs/
 *.egg-info/
+mlflow.db
+data/tmp/

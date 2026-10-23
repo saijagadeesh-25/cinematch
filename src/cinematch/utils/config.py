@@ -70,6 +70,8 @@ def get_spark(app_name: str, spark_params: dict[str, Any] | None = None):
         .config("spark.sql.shuffle.partitions", str(sp.get("shuffle_partitions", 64)))
         .config("spark.sql.session.timeZone", sp.get("timezone", "UTC"))
         .config("spark.ui.showConsoleProgress", "false")
+        # Arrow makes toPandas() (eval sets, ALS factors) many times faster
+        .config("spark.sql.execution.arrow.pyspark.enabled", "true")
     )
     spark = builder.getOrCreate()
     spark.sparkContext.setLogLevel("ERROR")
