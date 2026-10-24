@@ -24,7 +24,7 @@ from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 
 from cinematch.serve.packaging import build_config, model_kwargs
-from cinematch.utils.config import load_params, resolve_path, write_json
+from cinematch.utils.config import TRAINING_DATA, load_params, resolve_path, write_json
 from cinematch.utils.logging_utils import get_logger
 from cinematch.utils.tracking import TrackingUnavailableError, setup_mlflow, standard_tags
 
@@ -53,7 +53,7 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
 
     with mlflow.start_run(run_name="register") as run, tempfile.TemporaryDirectory() as tmp:
         tags = {
-            **standard_tags(params, "data/processed/train_ratings.parquet"),
+            **standard_tags(params, TRAINING_DATA),
             "run_kind": "register",
             "train_final_run_id": train_final.get("mlflow_run_id", "unknown"),
         }

@@ -197,3 +197,18 @@ def test_monitoring_and_alerts_endpoints_degrade_gracefully(client, settings):
     )
     weeks = client.get("/pipeline/monitoring").json()["weeks"]
     assert [w["week"] for w in weeks] == ["2019-01-07", "2019-01-14"]  # corrupt line skipped
+
+
+def test_retraining_endpoint_reads_dag_state(client, settings):
+    assert client.get("/pipeline/retraining").json()["available"] is False
+    mon = settings.monitoring_dir
+    mon.mkdir(parents=True, exist_ok=True)
+    (mon / "retrain_state.json").write_text(json.dumps({"champion_through_week": "2019-02-11"}))
+    (mon / "retrain_decisions.jsonl").write_text(
+        json.dumps({"retrain": True, "reasons": ["age"], "decided_at": "x"}) + "\nbroken\n"
+    )
+    (mon / "canary_history.jsonl").write_text(json.dumps({"outcome": "promoted"}) + "\n")
+    body = client.get("/pipeline/retraining").json()
+    assert body["available"] and body["state"]["champion_through_week"] == "2019-02-11"
+    assert len(body["decisions"]) == 1 and body["canaries"][0]["outcome"] == "promoted"
+    assert body["canary"] == {"active": False}

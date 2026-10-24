@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
-from cinematch.utils.config import load_params, resolve_path, write_json
+from cinematch.utils.config import load_params, resolve_path, training_data_path, write_json
 from cinematch.utils.logging_utils import get_logger
 
 log = get_logger("cinematch.store")
@@ -60,11 +60,11 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
     start = time.perf_counter()
 
     ratings = pq.read_table(
-        processed / "train_ratings.parquet", columns=["userId", "movieId", "rating"]
+        training_data_path(params), columns=["userId", "movieId", "rating"]
     ).to_pandas()
     movies = pq.read_table(processed / "movies.parquet").to_pandas()
     if ratings.empty or movies.empty:
-        raise ValueError("train_ratings or movies is empty - run the transform stage first")
+        raise ValueError("training ratings or movies are empty - run the transform stage first")
 
     history = build_history(ratings)
     np.savez(out_dir / "user_history.npz", **history)

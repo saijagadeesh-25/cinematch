@@ -26,6 +26,7 @@ STAGE_REPORTS: dict[str, tuple[str, str | None]] = {
     "ingest": ("ingest_metrics.json", None),
     "validate": ("validation_metrics.json", "success"),
     "transform": ("transform_metrics.json", None),
+    "training_set": ("training_set_metrics.json", None),
     "train_eval": ("train_eval_metrics.json", None),
     "train_final": ("train_final_metrics.json", None),
     "export_model": ("export_metrics.json", None),
@@ -49,6 +50,36 @@ def replay_history(settings: Settings, limit: int = 60) -> dict[str, Any]:
         except ValueError:
             log.warning("skipping corrupt line in %s", path)
     return {"available": True, "weeks": weeks}
+
+
+def _read_jsonl(path: Path, limit: int) -> list[dict[str, Any]]:
+    try:
+        lines = path.read_text().splitlines()[-limit:]
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            log.warning("skipping corrupt line in %s", path)
+    return out
+
+
+def retraining(settings: Settings, limit: int = 20) -> dict[str, Any]:
+    """Retrain decisions and canary rollouts written by the Airflow DAGs (Phase 8b)."""
+    mon = settings.monitoring_dir
+    decisions = _read_jsonl(mon / "retrain_decisions.jsonl", limit)
+    canaries = _read_jsonl(mon / "canary_history.jsonl", limit)
+    state = _read_json(mon / "retrain_state.json")
+    canary = _read_json(mon / "canary_state.json")
+    return {
+        "available": bool(decisions or canaries or state),
+        "state": state or {},
+        "canary": canary or {"active": False},
+        "decisions": decisions,
+        "canaries": canaries,
+    }
 
 
 def active_alerts(settings: Settings) -> dict[str, Any]:

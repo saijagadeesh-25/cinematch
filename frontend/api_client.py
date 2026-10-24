@@ -105,5 +105,8 @@ class Api:
     def pipeline_alerts(self):
         return self._call("GET", "/pipeline/alerts")
 
+    def pipeline_retraining(self, limit: int = 20):
+        return self._call("GET", "/pipeline/retraining", params={"limit": limit})
+
     def pipeline_models(self):
         return self._call("GET", "/pipeline/models")

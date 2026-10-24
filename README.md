@@ -132,10 +132,47 @@ everything to Prometheus and `monitoring_state/replay_history.jsonl` (shown in t
 **Alerts** (11 rules, unit-tested with `promtool test rules`): BackendDown, ModelServerDown,
 HighErrorRate, SlowRecommendations, ModelErrors, ReplayBatchRejected, DataDriftDetected,
 OnlineHitRateLow, ReplayNotRunning, HostMemoryHigh, HostDiskAlmostFull.
-Alerts labelled `action=retrain` will trigger retraining in Phase 8b.
+Alerts labelled `action=retrain` trigger retraining (Phase 8b).
 
 ```bash
 ./scripts/check_monitoring.sh    # validate Prometheus/Alertmanager configs + run alert rule tests
+```
+
+## Automated retraining & canary rollout (Phase 8b)
+
+Airflow runs on the host in its own conda env (`cinematch-airflow`) and only orchestrates:
+every task runs a command of this project in the `cinematch` env.
+
+| DAG | Schedule | What it does |
+|---|---|---|
+| `cinematch_weekly` | on demand (`CINEMATCH_WEEKLY_SCHEDULE`, e.g. `@hourly`) | replay the next week -> decide -> trigger `cinematch_retrain` |
+| `cinematch_alert_watch` | every 5 min | a *new* Alertmanager alert labelled `action=retrain` -> trigger `cinematch_retrain` |
+| `cinematch_retrain` | triggered | `prepare` -> `dvc repro` -> `finish_retrain` -> `canary_start` -> `canary_traffic` -> `canary_evaluate` -> `promote` / `rollback` (+ `cleanup` teardown) |
+
+**When to retrain** (`retrain:` in params.yaml, `cinematch.retrain.triggers`): rating/genre PSI > 0.2,
+returning users' hit-rate@10 < 0.06, champion older than 8 replayed weeks, a firing retrain alert, or
+`force_retrain`. A cooldown of 4 replayed weeks and a "retrain already running" check stop loops.
+
+**Retraining** sets `retrain.through_week` to the last replayed week; the `training_set` stage adds
+those weeks to the training ratings and `dvc repro` reruns training, the sanity gate and register
+(new version = alias `challenger`). Each retrain commits `params.yaml` before training and
+`dvc.lock` after, so every model version is tagged with the exact commit and data hash.
+
+**Canary** (`canary:` in params.yaml, `cinematch.retrain.canary`): `model-canary` (:5002) serves the
+challenger and the backend sends it 10% of traffic. After one replayed week the DAG checks
+- live (backend `/metrics`, per variant): enough canary requests, error rate, p95 latency
+- paired: champion and challenger answer for the same returning users of that unseen week; the
+  challenger's hit-rate@10 may not be more than 0.02 lower
+
+All pass -> **promote**: traffic moves to the canary, `champion` alias -> challenger
+(old one -> `previous_champion`), model-server restarts, traffic moves back, canary removed.
+Any failure -> **rollback**: canary removed, champion untouched, version tagged `canary=rolled_back`.
+The `cleanup` teardown runs even when a step crashes, so a canary is never left running.
+Results: Pipeline console, MLflow run `canary-vN`, `monitoring_state/canary_history.jsonl`.
+
+```bash
+python -m cinematch.retrain.cycle status        # retrain + canary state
+python -m cinematch.retrain.cycle decide        # what would the weekly DAG decide now?
 ```
 
 ## Data sources

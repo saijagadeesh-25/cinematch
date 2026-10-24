@@ -312,6 +312,11 @@ def create_app(
         """Alerts currently active in Alertmanager."""
         return pipeline.active_alerts(settings)
 
+    @app.get("/pipeline/retraining", tags=["pipeline"])
+    def pipeline_retraining(limit: int = Query(20, ge=1, le=200)):
+        """Retrain decisions and canary rollouts from the Airflow DAGs."""
+        return pipeline.retraining(settings, limit)
+
     return app
 
 

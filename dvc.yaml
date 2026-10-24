@@ -48,12 +48,26 @@ stages:
       - reports/transform_metrics.json:
           cache: false
 
+  training_set:                 # history + replayed weeks up to retrain.through_week
+    cmd: python -m cinematch.retrain.training_set --params params.yaml
+    deps:
+      - src/cinematch/retrain/training_set.py
+      - data/processed/train_ratings.parquet
+      - data/replay
+    params:
+      - retrain.through_week
+    outs:
+      - data/processed/training_ratings.parquet
+    metrics:
+      - reports/training_set_metrics.json:
+          cache: false
+
   train_eval:
     cmd: python -m cinematch.train.train_eval --params params.yaml
     deps:
       - src/cinematch/train
       - src/cinematch/utils
-      - data/processed/train_ratings.parquet
+      - data/processed/training_ratings.parquet
       - data/processed/movies.parquet
     params:
       - train
@@ -69,7 +83,7 @@ stages:
     deps:
       - src/cinematch/train
       - src/cinematch/utils
-      - data/processed/train_ratings.parquet
+      - data/processed/training_ratings.parquet
       - reports/train_eval_metrics.json   # final fit only after evaluation ran
     params:
       - als
@@ -101,7 +115,7 @@ stages:
     deps:
       - src/cinematch/serve
       - models/cinematch_pyfunc
-      - data/processed/train_ratings.parquet
+      - data/processed/training_ratings.parquet
       - reports/train_eval_metrics.json
     params:
       - gate
@@ -127,7 +141,7 @@ stages:
     cmd: python -m cinematch.serving_store.build --params params.yaml
     deps:
       - src/cinematch/serving_store
-      - data/processed/train_ratings.parquet
+      - data/processed/training_ratings.parquet
       - data/processed/movies.parquet
     params:
       - serving_store

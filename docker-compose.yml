@@ -7,6 +7,7 @@
 #
 # Services talk to each other only over REST on the compose network:
 #   frontend -> backend -> model-server ; backend -> mlflow ; model-server -> mlflow
+#   during a canary rollout the backend sends CANARY_WEIGHT of the traffic to model-canary
 # Monitoring: prometheus scrapes backend / pushgateway / node-exporter, evaluates the alert
 # rules and sends alerts to alertmanager -> backend webhook; grafana shows the dashboards.
 # All ports are bound to 127.0.0.1, so nothing is exposed outside this laptop.
@@ -64,6 +65,28 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  model-canary:                         # retrained model during a canary rollout (Phase 8b),
+    image: cinematch-mlflow:3.17.2      # started / removed by the cinematch_retrain Airflow DAG
+    profiles: ["canary"]                # (not part of a plain `docker compose up`)
+    user: *runtime-user
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    command: >
+      mlflow models serve -m "models:/cinematch-recommender@challenger"
+      --env-manager local --host 0.0.0.0 --port 5001
+    ports:
+      - "127.0.0.1:5002:5001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5001/ping', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: "no"
+
   backend:
     build: ./backend
     image: cinematch-backend:latest
@@ -108,6 +131,7 @@ services:
       PUBLIC_GRAFANA_URL: http://localhost:3000
       PUBLIC_PROMETHEUS_URL: http://localhost:9090
       PUBLIC_ALERTMANAGER_URL: http://localhost:9093
+      PUBLIC_AIRFLOW_URL: http://localhost:8080
     ports:
       - "127.0.0.1:8501:8501"
     restart: unless-stopped

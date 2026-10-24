@@ -22,7 +22,7 @@ import pandas as pd
 
 from cinematch.train.evaluation import prepare_eval_data
 from cinematch.train.experiment import load_inputs, run_als_experiment, training_spark
-from cinematch.utils.config import load_params, resolve_path
+from cinematch.utils.config import TRAINING_DATA, load_params, resolve_path
 from cinematch.utils.logging_utils import get_logger
 from cinematch.utils.tracking import TrackingUnavailableError, setup_mlflow, standard_tags
 
@@ -68,7 +68,7 @@ def run(params: dict[str, Any]) -> pd.DataFrame:
     rows = []
     stamp = time.strftime("%Y%m%d-%H%M")
     with mlflow.start_run(run_name=f"grid-{stamp}") as parent:
-        mlflow.set_tags({**standard_tags(params, "data/processed/train_ratings.parquet"),
+        mlflow.set_tags({**standard_tags(params, TRAINING_DATA),
                          "run_kind": "grid_parent"})  # fmt: skip
         mlflow.log_params({f"grid_{key}": str(val) for key, val in gcfg.items()})
         mlflow.log_param("grid_runs", len(combos))

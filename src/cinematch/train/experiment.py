@@ -27,13 +27,18 @@ from cinematch.train.als_model import (  # noqa: E402
 )
 from cinematch.train.evaluation import EvalData, evaluate, sample_report  # noqa: E402
 from cinematch.train.split import sample_users  # noqa: E402
-from cinematch.utils.config import get_spark, resolve_path  # noqa: E402
+from cinematch.utils.config import (  # noqa: E402
+    TRAINING_DATA,
+    get_spark,
+    resolve_path,
+    training_data_path,
+)
 from cinematch.utils.logging_utils import get_logger  # noqa: E402
 from cinematch.utils.tracking import standard_tags  # noqa: E402
 
 log = get_logger("cinematch.experiment")
 
-TRAIN_DATA = "data/processed/train_ratings.parquet"
+TRAIN_DATA = TRAINING_DATA
 MOVIES_DATA = "data/processed/movies.parquet"
 
 
@@ -51,7 +56,7 @@ def load_inputs(
     """Training ratings (optionally a user sample) and a movieId -> 'Title (year)' map."""
     paths = params["paths"]
     processed = resolve_path(paths["processed_dir"])
-    ratings = spark.read.parquet(str(processed / "train_ratings.parquet")).select(
+    ratings = spark.read.parquet(str(training_data_path(params))).select(
         "userId", "movieId", "rating", "timestamp"
     )
     ratings = sample_users(ratings, user_fraction, int(params["als"].get("seed", 42)))

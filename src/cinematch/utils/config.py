@@ -29,6 +29,13 @@ def find_project_root() -> Path:
 
 PROJECT_ROOT = find_project_root()
 
+# what every model stage trains on: history + replayed weeks (DVC stage training_set)
+TRAINING_DATA = "data/processed/training_ratings.parquet"  # as recorded in dvc.lock
+
+
+def training_data_path(params: dict[str, Any]) -> Path:
+    return resolve_path(params["paths"]["processed_dir"]) / "training_ratings.parquet"
+
 
 def load_params(path: str | Path = "params.yaml") -> dict[str, Any]:
     """Read params.yaml (relative paths are taken from the repo root)."""

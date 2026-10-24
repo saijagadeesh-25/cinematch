@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 
 from cinematch.serve.packaging import pyfunc_dir
-from cinematch.utils.config import load_params, resolve_path, write_json
+from cinematch.utils.config import load_params, resolve_path, training_data_path, write_json
 from cinematch.utils.logging_utils import get_logger
 
 log = get_logger("cinematch.gate")
@@ -51,7 +51,7 @@ def _user_histories(params: dict[str, Any], users: list[int]) -> dict[int, dict[
     """Training ratings of a few users, read with pyarrow (no Spark)."""
     import pyarrow.dataset as ds
 
-    path = resolve_path(params["paths"]["processed_dir"]) / "train_ratings.parquet"
+    path = training_data_path(params)
     table = (
         ds.dataset(str(path), format="parquet")
         .to_table(columns=["userId", "movieId", "rating"], filter=ds.field("userId").isin(users))

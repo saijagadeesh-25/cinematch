@@ -47,7 +47,7 @@ def train_params(tmp_path, spark, monkeypatch):
     ratings = spark.createDataFrame(
         _synthetic_ratings(), "userId int, movieId int, rating double, timestamp long"
     )
-    ratings.write.parquet(str(processed / "train_ratings.parquet"))
+    ratings.write.parquet(str(processed / "training_ratings.parquet"))
     spark.createDataFrame(
         [(m, f"Movie {m}", 2000) for m in range(1, 61)], "movieId int, title string, year int"
     ).write.parquet(str(processed / "movies.parquet"))

@@ -85,6 +85,27 @@ monitoring:                     # weekly replay (python -m cinematch.monitoring.
   sample_warm_users: 200        # users with training history, served by ALS
   sample_cold_users: 100        # brand-new users, served by popularity
 
+retrain:                        # automated retraining (Airflow DAGs cinematch_weekly / cinematch_retrain)
+  through_week: ""              # replay weeks up to this one join the training data; set by the retrain DAG
+  max_psi: 0.2                  # retrain if rating or genre PSI of the week exceeds this
+  min_warm_hit_rate: 0.06       # ... or returning users' online hit-rate@10 drops below this
+  max_model_age_weeks: 8        # ... or the champion has not seen this many replayed weeks
+  min_weeks_between: 4          # cooldown between retrains (in replayed weeks), unless forced
+  alertmanager_url: http://127.0.0.1:9093   # firing alerts labelled action=retrain also trigger
+  git_commit: true              # commit params.yaml + dvc.lock for each retrain (code+data traceability)
+  dvc_push: true                # push the new training data / model to the DVC remote
+
+canary:                         # rollout of a retrained model (alias challenger) next to the champion
+  weight: 0.1                   # share of live traffic the backend sends to the canary
+  backend_url: http://model-canary:5001   # canary model server as seen from the backend container
+  champion_url: http://127.0.0.1:5001     # both servers as seen from the host (paired evaluation)
+  challenger_url: http://127.0.0.1:5002
+  min_requests: 10              # live canary requests needed before deciding
+  max_error_rate_increase: 0.02 # canary error rate may exceed the champion's by at most this
+  max_latency_ratio: 1.5        # canary p95 latency <= ratio x champion p95 (+50 ms slack)
+  max_hit_rate_drop: 0.02       # challenger hit-rate@10 on the canary week >= champion - this
+  eval_users: 300               # returning users in the paired champion/challenger comparison
+
 mlflow:
   tracking_uri: http://127.0.0.1:5000
   experiment: cinematch-recsys

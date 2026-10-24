@@ -19,6 +19,7 @@ API_DOCS = os.environ.get("PUBLIC_API_URL", "http://localhost:8000") + "/docs"
 GRAFANA_UI = os.environ.get("PUBLIC_GRAFANA_URL", "http://localhost:3000")
 PROMETHEUS_UI = os.environ.get("PUBLIC_PROMETHEUS_URL", "http://localhost:9090")
 ALERTMANAGER_UI = os.environ.get("PUBLIC_ALERTMANAGER_URL", "http://localhost:9093")
+AIRFLOW_UI = os.environ.get("PUBLIC_AIRFLOW_URL", "http://localhost:8080")
 STARS = [x / 2 for x in range(1, 11)]  # 0.5 .. 5.0
 
 st.set_page_config(page_title="CineMatch", page_icon="🎬", layout="wide")
@@ -311,6 +312,7 @@ def page_pipeline() -> None:
             st.dataframe(pd.DataFrame(gate), hide_index=True, width="stretch")
 
     monitoring_section()
+    retraining_section()
 
     st.subheader("Model registry")
     models = safe(api.pipeline_models)
@@ -397,6 +399,67 @@ def monitoring_section() -> None:
     if bad:
         st.error(f"Rejected batches (failed critical checks): {', '.join(bad)}")
     st.caption(f"Live dashboards: [Grafana]({GRAFANA_UI})")
+
+
+def retraining_section() -> None:
+    st.subheader("Automated retraining & canary rollouts")
+    data = safe(api.pipeline_retraining, 20)
+    if not data:
+        return
+    if not data["available"]:
+        st.info("No retraining decision yet. Trigger the `cinematch_weekly` DAG in "
+                f"[Airflow]({AIRFLOW_UI}) - it replays a week and decides whether "
+                "to retrain.")  # fmt: skip
+        return
+    state, canary = data["state"], data["canary"]
+    c = st.columns(4)
+    c[0].metric("Champion trained through", state.get("champion_through_week") or "cutoff")
+    c[1].metric("Last retrain (data through)", state.get("last_retrain_week") or "–")
+    c[2].metric("Retrain running", "yes" if state.get("running") else "no")
+    if canary.get("active"):
+        c[3].metric("Canary", f"v{canary['challenger_version']} @ {canary['weight']:.0%}",
+                    canary.get("phase", ""))  # fmt: skip
+    else:
+        c[3].metric("Canary", "none", canary.get("last_outcome", ""))
+
+    if data["canaries"]:
+        rows = []
+        for r in reversed(data["canaries"]):
+            ev = r.get("evaluation") or {}
+            paired = ev.get("paired") or {}
+            rows.append({
+                "finished": when(r["finished_at"]),
+                "outcome": "✅ promoted" if r["outcome"] == "promoted" else "↩️ rolled back",
+                "challenger": f"v{r['challenger_version']}",
+                "champion after": f"v{r['champion_version_after']}",
+                "data through": r.get("through_week"),
+                "hit-rate champion / challenger": (
+                    f"{paired['champion_hit_rate']:.3f} / {paired['challenger_hit_rate']:.3f}"
+                    if paired.get("champion_hit_rate") is not None else "–"),
+                "reason": r["reason"],
+            })  # fmt: skip
+        st.caption("Canary rollouts (newest first)")
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        newest = data["canaries"][-1]
+        last = newest.get("evaluation") or {}
+        if last.get("checks"):
+            with st.expander(f"Checks of the last canary (v{newest['challenger_version']})"):
+                mark = {True: "✅", False: "❌", None: "➖ skipped"}
+                st.dataframe(pd.DataFrame([{"check": ch["check"], "result": mark[ch["passed"]],
+                                            "detail": ch["detail"]} for ch in last["checks"]]),
+                             hide_index=True, width="stretch")  # fmt: skip
+    if data["decisions"]:
+        st.caption("Retrain decisions (newest first)")
+        st.dataframe(pd.DataFrame([{
+            "decided": when(d["decided_at"]),
+            "source": d.get("source", ""),
+            "week": d.get("week") or "–",
+            "retrain": "yes" if d["retrain"] else "no",
+            "why": "; ".join(d["reasons"]) or "all checks within limits",
+            "suppressed by": d.get("suppressed_by") or "",
+        } for d in reversed(data["decisions"])]), hide_index=True, width="stretch")  # fmt: skip
+    st.caption(f"Orchestration: [Airflow]({AIRFLOW_UI}) · runs and canary reports in "
+               f"[MLflow]({MLFLOW_UI})")  # fmt: skip
 
 
 def page_help() -> None:
