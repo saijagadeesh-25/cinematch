@@ -32,6 +32,9 @@ class Settings:
         default_factory=lambda: _env("MLFLOW_EXPERIMENT", "cinematch-recsys")
     )
     model_name: str = field(default_factory=lambda: _env("MODEL_NAME", "cinematch-recommender"))
+    alertmanager_url: str = field(
+        default_factory=lambda: _env("ALERTMANAGER_URL", "http://127.0.0.1:9093")
+    )
 
     # files produced by the DVC pipeline (read-only) and the app's own database
     repo_dir: Path = field(default_factory=lambda: Path(_env("REPO_DIR", ".")))
@@ -51,6 +54,11 @@ class Settings:
     @property
     def reports_dir(self) -> Path:
         return self.repo_dir / "reports"
+
+    @property
+    def monitoring_dir(self) -> Path:
+        """Written by the weekly replay job (cinematch.monitoring.replay)."""
+        return self.repo_dir / "monitoring_state"
 
     def validate(self) -> None:
         if not 0.0 <= self.canary_weight <= 1.0:

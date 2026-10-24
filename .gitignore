@@ -16,3 +16,4 @@ mlflow.db
 data/tmp/
 mlflow_store/
 data/app/
+monitoring_state/

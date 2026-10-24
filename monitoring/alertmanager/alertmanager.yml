@@ -1,0 +1,21 @@
+# Alertmanager: groups alerts and notifies the backend's webhook, which logs them and
+# counts them (cinematch_alerts_received_total). Phase 8b adds a route for
+# action="retrain" alerts that triggers the Airflow retraining DAG.
+route:
+  receiver: backend-webhook
+  group_by: [alertname, component]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+
+receivers:
+  - name: backend-webhook
+    webhook_configs:
+      - url: http://backend:8000/alerts/webhook
+        send_resolved: true
+
+inhibit_rules:
+  # if the backend is down, don't also page for everything that depends on it
+  - source_matchers: [alertname="BackendDown"]
+    target_matchers: [component=~"backend|model-server"]
+    equal: []

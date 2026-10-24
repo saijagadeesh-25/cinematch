@@ -92,6 +92,7 @@ def settings(tmp_path):
     return Settings(
         model_url="http://model:5001",
         mlflow_url="http://127.0.0.1:9",  # nothing listens here -> "unavailable"
+        alertmanager_url="http://127.0.0.1:9",  # never hit a real Alertmanager from tests
         repo_dir=repo,
         serving_dir=repo / "data" / "serving",
         app_db=tmp_path / "app.db",

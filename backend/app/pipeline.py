@@ -35,6 +35,45 @@ STAGE_REPORTS: dict[str, tuple[str, str | None]] = {
 }
 
 
+def replay_history(settings: Settings, limit: int = 60) -> dict[str, Any]:
+    """Last `limit` weekly replay records (one JSON object per line)."""
+    path = settings.monitoring_dir / "replay_history.jsonl"
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return {"available": False, "weeks": [], "error": "no weekly replay has run yet"}
+    weeks = []
+    for line in lines[-limit:]:
+        try:
+            weeks.append(json.loads(line))
+        except ValueError:
+            log.warning("skipping corrupt line in %s", path)
+    return {"available": True, "weeks": weeks}
+
+
+def active_alerts(settings: Settings) -> dict[str, Any]:
+    try:
+        resp = httpx.get(
+            f"{settings.alertmanager_url}/api/v2/alerts",
+            params={"active": "true", "silenced": "false", "inhibited": "false"},
+            timeout=3,
+        )
+        resp.raise_for_status()
+    except (httpx.HTTPError, ValueError) as exc:
+        return {"available": False, "error": str(exc), "alerts": []}
+    alerts = [
+        {
+            "name": a["labels"].get("alertname"),
+            "severity": a["labels"].get("severity", ""),
+            "summary": a.get("annotations", {}).get("summary", ""),
+            "since": a.get("startsAt"),
+            "labels": {k: v for k, v in a["labels"].items() if k not in ("alertname", "severity")},
+        }
+        for a in resp.json()
+    ]
+    return {"available": True, "alerts": alerts}
+
+
 def _read_json(path: Path) -> dict[str, Any] | None:
     try:
         return json.loads(path.read_text())

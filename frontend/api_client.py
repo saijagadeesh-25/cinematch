@@ -67,6 +67,9 @@ class Api:
         return self._call("GET", "/movies/genres")
 
     # users / ratings
+    def list_users(self):
+        return self._call("GET", "/users")
+
     def create_user(self, name: str):
         return self._call("POST", "/users", json={"name": name})
 
@@ -95,6 +98,12 @@ class Api:
 
     def pipeline_runs(self, limit: int = 15):
         return self._call("GET", "/pipeline/runs", params={"limit": limit})
+
+    def pipeline_monitoring(self, limit: int = 60):
+        return self._call("GET", "/pipeline/monitoring", params={"limit": limit})
+
+    def pipeline_alerts(self):
+        return self._call("GET", "/pipeline/alerts")
 
     def pipeline_models(self):
         return self._call("GET", "/pipeline/models")

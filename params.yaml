@@ -76,6 +76,15 @@ gate:                           # pipeline sanity checks, not quality targets
   require_beats_popularity: true
   seed: 42
 
+monitoring:                     # weekly replay (python -m cinematch.monitoring.replay)
+  backend_url: http://127.0.0.1:8000
+  pushgateway_url: 127.0.0.1:9091
+  state_dir: monitoring_state
+  k: 10
+  relevance_threshold: 4.0
+  sample_warm_users: 200        # users with training history, served by ALS
+  sample_cold_users: 100        # brand-new users, served by popularity
+
 mlflow:
   tracking_uri: http://127.0.0.1:5000
   experiment: cinematch-recsys

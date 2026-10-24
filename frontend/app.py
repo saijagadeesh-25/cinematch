@@ -16,6 +16,9 @@ from api_client import Api, ApiError
 
 MLFLOW_UI = os.environ.get("PUBLIC_MLFLOW_URL", "http://localhost:5000")
 API_DOCS = os.environ.get("PUBLIC_API_URL", "http://localhost:8000") + "/docs"
+GRAFANA_UI = os.environ.get("PUBLIC_GRAFANA_URL", "http://localhost:3000")
+PROMETHEUS_UI = os.environ.get("PUBLIC_PROMETHEUS_URL", "http://localhost:9090")
+ALERTMANAGER_UI = os.environ.get("PUBLIC_ALERTMANAGER_URL", "http://localhost:9093")
 STARS = [x / 2 for x in range(1, 11)]  # 0.5 .. 5.0
 
 st.set_page_config(page_title="CineMatch", page_icon="🎬", layout="wide")
@@ -115,7 +118,19 @@ def sidebar() -> None:
         return
 
     st.sidebar.markdown("### Start here")
-    new_tab, ml_tab = st.sidebar.tabs(["New profile", "MovieLens user"])
+    new_tab, existing_tab, ml_tab = st.sidebar.tabs(["New", "Existing", "MovieLens"])
+    with existing_tab:
+        profiles = (safe(api.list_users) or []) if health else []
+        if not profiles:
+            st.caption("No saved profiles yet - create one in the *New* tab.")
+        else:
+            with st.form("existing-profile"):
+                labels = {f"{p['name']} · #{p['user_id']} · {p['n_ratings']} ratings": p
+                          for p in profiles}  # fmt: skip
+                choice = st.selectbox("Your profile", list(labels))
+                if st.form_submit_button("Continue", type="primary"):
+                    st.session_state["user"] = labels[choice]
+                    st.rerun()
     with new_tab:
         with st.form("new-profile"):
             name = st.text_input("Your name", max_chars=60, placeholder="e.g. Sai")
@@ -249,7 +264,8 @@ def stage_summary(stage: str, m: dict | None) -> str:
 def page_pipeline() -> None:
     st.header("Pipeline console")
     st.caption(
-        f"Training runs and models: [MLflow UI]({MLFLOW_UI}) · API: [OpenAPI docs]({API_DOCS})"
+        f"[MLflow]({MLFLOW_UI}) · [Grafana]({GRAFANA_UI}) · [Prometheus]({PROMETHEUS_UI}) · "
+        f"[Alertmanager]({ALERTMANAGER_UI}) · [API docs]({API_DOCS})"
     )
     if st.button("Refresh"):
         st.rerun()
@@ -294,6 +310,8 @@ def page_pipeline() -> None:
                     for n, c in data["gate_checks"].items()]  # fmt: skip
             st.dataframe(pd.DataFrame(gate), hide_index=True, width="stretch")
 
+    monitoring_section()
+
     st.subheader("Model registry")
     models = safe(api.pipeline_models)
     if models and models["available"]:
@@ -318,11 +336,75 @@ def page_pipeline() -> None:
         st.warning(f"MLflow not reachable: {runs.get('error')}")
 
 
+def monitoring_section() -> None:
+    st.subheader("Live monitoring")
+    alerts = safe(api.pipeline_alerts)
+    if alerts and alerts["available"]:
+        if alerts["alerts"]:
+            for a in alerts["alerts"]:
+                icon = "🔴" if a["severity"] == "critical" else "🟠"
+                extra = ", ".join(f"{k}={v}" for k, v in a["labels"].items()
+                                  if k in ("feature", "segment", "variant"))  # fmt: skip
+                detail = f" ({extra})" if extra else ""
+                st.error(
+                    f"{icon} **{a['name']}** – {a['summary']}{detail} · since {when(a['since'])}"
+                )
+        else:
+            st.success("No active alerts", icon="✅")
+    elif alerts:
+        st.warning(f"Alertmanager not reachable: {alerts.get('error')}")
+
+    mon = safe(api.pipeline_monitoring, 60)
+    if not mon:
+        return
+    if not mon["available"]:
+        st.info("No weekly replay yet. Run `python -m cinematch.monitoring.replay --next` "
+                "to simulate a week of live traffic.")  # fmt: skip
+        return
+    weeks = mon["weeks"]
+    last = weeks[-1]
+    hit = last["online"]["hit_rate"]
+    c = st.columns(5)
+    c[0].metric("Replayed week", f"{last['week_index']}/{last['weeks_total']}", last["week"])
+    c[1].metric("Ratings in batch", f"{last['batch_ratings']:,}")
+    c[2].metric("Rating PSI", f"{last['drift']['rating_psi']:.3f}")
+    c[3].metric("Genre PSI", f"{last['drift']['genre_psi']:.3f}")
+    c[4].metric("Hit-rate@10 (returning users)",
+                f"{hit.get('warm|all', 0):.1%}" if "warm|all" in hit else "–")  # fmt: skip
+    df = (
+        pd.DataFrame(
+            [
+                {
+                    "week": w["week"],
+                    "rating PSI": w["drift"]["rating_psi"],
+                    "genre PSI": w["drift"]["genre_psi"],
+                    "new-user share": w["drift"]["new_user_share"],
+                    "hit-rate returning": w["online"]["hit_rate"].get("warm|all"),
+                    "hit-rate new users": w["online"]["hit_rate"].get("cold|all"),
+                }
+                for w in weeks
+            ]
+        )
+        .drop_duplicates("week", keep="last")
+        .set_index("week")
+    )
+    left, right = st.columns(2)
+    left.caption("Drift vs training data (PSI; > 0.2 = significant)")
+    left.line_chart(df[["rating PSI", "genre PSI"]])
+    right.caption("Online hit-rate@10")
+    right.line_chart(df[["hit-rate returning", "hit-rate new users"]])
+    bad = [w["week"] for w in weeks if not w["validation"]["passed"]]
+    if bad:
+        st.error(f"Rejected batches (failed critical checks): {', '.join(bad)}")
+    st.caption(f"Live dashboards: [Grafana]({GRAFANA_UI})")
+
+
 def page_help() -> None:
     st.header("How to use CineMatch")
     st.markdown("""
 **1. Pick a profile (sidebar).**
-*New profile* – type your name. *MovieLens user* – load one of the example users
+*New* – type your name. *Existing* – pick a profile you created before.
+*MovieLens* – load one of the example users
 from the dataset to see recommendations for someone with a long history.
 
 **2. Rate a few movies** (*Rate movies* page). Search by title or pick a genre,

@@ -126,3 +126,18 @@ def _check_rating(value: float, movie_id: int | None = None) -> float:
     if not 0.5 <= value <= 5.0 or (value * 2) % 1 != 0:
         raise ValueError(f"rating{where} must be 0.5, 1.0, ..., 5.0 (got {value})")
     return value
+
+
+class AlertmanagerAlert(BaseModel):
+    status: str
+    labels: dict[str, str] = {}
+    annotations: dict[str, str] = {}
+    startsAt: str | None = None
+
+
+class AlertmanagerWebhook(BaseModel):
+    """Payload Alertmanager POSTs to webhook receivers (only the fields we use)."""
+
+    status: str
+    receiver: str | None = None
+    alerts: list[AlertmanagerAlert] = []

@@ -1,0 +1,96 @@
+# Alert rules. severity: critical = something is broken, warning = needs attention.
+# Thresholds for drift / hit-rate are deliberately simple; tune them on real replay data.
+groups:
+  - name: cinematch-service
+    rules:
+      - alert: BackendDown
+        expr: up{job="backend"} == 0
+        for: 1m
+        labels: {severity: critical, component: backend}
+        annotations:
+          summary: "Backend API is not answering Prometheus scrapes"
+          description: "up{job=\"backend\"} has been 0 for 1 minute. Check `docker compose ps backend`."
+
+      - alert: ModelServerDown
+        expr: cinematch_model_server_up{variant="stable"} == 0
+        for: 1m
+        labels: {severity: critical, component: model-server}
+        annotations:
+          summary: "Model server is down - users get errors instead of recommendations"
+          description: "The backend cannot reach the MLflow model server (/ping failed for 1 minute)."
+
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(cinematch_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(cinematch_http_requests_total[5m])), 1e-9) > 0.05
+        for: 2m
+        labels: {severity: critical, component: backend}
+        annotations:
+          summary: "More than 5% of API requests fail with 5xx"
+          description: "5xx share is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      - alert: SlowRecommendations
+        expr: |
+          histogram_quantile(0.95, sum by (le) (
+            rate(cinematch_http_request_seconds_bucket{route="/users/{user_id}/recommendations"}[5m])
+          )) > 0.5
+        for: 5m
+        labels: {severity: warning, component: backend}
+        annotations:
+          summary: "p95 recommendation latency above 500 ms"
+          description: "p95 is {{ $value | humanizeDuration }} over the last 5 minutes."
+
+      - alert: ModelErrors
+        expr: sum(increase(cinematch_model_errors_total[5m])) > 5
+        labels: {severity: warning, component: model-server}
+        annotations:
+          summary: "Model server calls are failing"
+          description: "{{ $value }} failed model calls in the last 5 minutes."
+
+  - name: cinematch-data-and-model
+    rules:
+      - alert: ReplayBatchRejected
+        expr: cinematch_replay_validation_failed_checks{severity="critical"} > 0
+        labels: {severity: critical, component: data}
+        annotations:
+          summary: "Weekly batch failed critical data checks"
+          description: "{{ $value }} critical check(s) failed - the batch was not accepted."
+
+      - alert: DataDriftDetected
+        expr: cinematch_drift_psi > 0.2
+        labels: {severity: warning, component: data, action: retrain}
+        annotations:
+          summary: "Significant drift in {{ $labels.feature }} distribution (PSI > 0.2)"
+          description: "PSI={{ $value | printf \"%.3f\" }} against the training data."
+
+      - alert: OnlineHitRateLow
+        expr: cinematch_online_hit_rate_at_10{segment="warm", variant="all"} < 0.15
+        labels: {severity: warning, component: model, action: retrain}
+        annotations:
+          summary: "Online hit-rate@10 for returning users dropped below 15%"
+          description: "Only {{ $value | humanizePercentage }} of users liked a recommended movie this week."
+
+      - alert: ReplayNotRunning
+        expr: time() - cinematch_replay_last_success_timestamp_seconds > 3 * 24 * 3600
+        labels: {severity: warning, component: pipeline}
+        annotations:
+          summary: "No successful weekly replay for more than 3 days"
+
+  - name: host
+    rules:
+      - alert: HostMemoryHigh
+        expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 0.92
+        for: 5m
+        labels: {severity: warning, component: host}
+        annotations:
+          summary: "Laptop memory above 92% - Spark training may fail or swap"
+          description: "Memory in use: {{ $value | humanizePercentage }}."
+
+      - alert: HostDiskAlmostFull
+        expr: |
+          (1 - node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}
+             / node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}) > 0.9
+        for: 10m
+        labels: {severity: warning, component: host}
+        annotations:
+          summary: "Root disk more than 90% full - DVC cache / MLflow artifacts may fail"

@@ -71,6 +71,16 @@ class AppStore:
             row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
             return dict(row) if row else None
 
+    def list_users(self, limit: int = 200) -> list[dict]:
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT u.user_id, u.name, u.created_at, COUNT(r.movie_id) AS n_ratings "
+                "FROM users u LEFT JOIN ratings r ON r.user_id = u.user_id "
+                "GROUP BY u.user_id ORDER BY u.user_id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
     def count_users(self) -> int:
         with self._conn() as conn:
             return int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])

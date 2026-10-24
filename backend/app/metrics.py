@@ -44,3 +44,15 @@ RATINGS_SUBMITTED = Counter(
 APP_USERS = Gauge("cinematch_app_users", "Profiles created in the app", registry=REGISTRY)
 CATALOGUE_SIZE = Gauge("cinematch_catalogue_movies", "Movies in the catalogue", registry=REGISTRY)
 BUILD = Info("cinematch_backend", "Backend build information", registry=REGISTRY)
+MODEL_SERVER_UP = Gauge(
+    "cinematch_model_server_up",
+    "1 if the model server answered /ping at the last scrape",
+    ["variant"],
+    registry=REGISTRY,
+)
+ALERTS_RECEIVED = Counter(
+    "cinematch_alerts_received_total",
+    "Alert notifications received from Alertmanager",
+    ["alertname", "status"],
+    registry=REGISTRY,
+)

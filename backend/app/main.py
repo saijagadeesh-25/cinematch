@@ -24,16 +24,19 @@ from app.catalog import Catalog, UserHistory
 from app.config import Settings, get_settings
 from app.errors import AppError, BadRequestError, NotFoundError
 from app.metrics import (
+    ALERTS_RECEIVED,
     APP_USERS,
     BUILD,
     CATALOGUE_SIZE,
     HTTP_LATENCY,
     HTTP_REQUESTS,
+    MODEL_SERVER_UP,
     RATINGS_SUBMITTED,
     REGISTRY,
 )
 from app.model_client import ModelClient
 from app.schemas import (
+    AlertmanagerWebhook,
     ErrorResponse,
     HealthResponse,
     Movie,
@@ -157,8 +160,24 @@ def create_app(
         )
 
     @app.get("/metrics", include_in_schema=False)
-    def metrics():
+    def metrics(request: Request):
+        # liveness of the model server(s), refreshed on every Prometheus scrape
+        model = svc(request).model
+        MODEL_SERVER_UP.labels("stable").set(1 if model.ping("stable") else 0)
+        if settings.canary_model_url:
+            MODEL_SERVER_UP.labels("canary").set(1 if model.ping("canary") else 0)
         return Response(generate_latest(REGISTRY), media_type=CONTENT_TYPE_LATEST)
+
+    @app.post("/alerts/webhook", status_code=204, tags=["ops"])
+    def alert_webhook(body: AlertmanagerWebhook):
+        """Alertmanager notifications land here: logged + counted (see Grafana)."""
+        for alert in body.alerts:
+            name = alert.labels.get("alertname", "unknown")
+            ALERTS_RECEIVED.labels(name, alert.status).inc()
+            level = logging.WARNING if alert.status == "firing" else logging.INFO
+            log.log(level, "ALERT %s %s: %s", alert.status.upper(), name,
+                    alert.annotations.get("summary", ""))  # fmt: skip
+        return Response(status_code=204)
 
     # ------------------------------------------------------------ movies
     @app.get("/movies/search", response_model=MovieList, tags=["movies"], responses=ERRORS)
@@ -194,6 +213,15 @@ def create_app(
         APP_USERS.inc()
         return User(user_id=row["user_id"], name=row["name"], kind="app", n_ratings=0,
                     created_at=row["created_at"])  # fmt: skip
+
+    @app.get("/users", response_model=list[User], tags=["users"])
+    def list_users(request: Request, limit: int = Query(200, ge=1, le=1000)):
+        """Profiles created in the app (newest first) - for the "Existing profile" picker."""
+        return [
+            User(user_id=r["user_id"], name=r["name"], kind="app", n_ratings=r["n_ratings"],
+                 created_at=r["created_at"])
+            for r in svc(request).store.list_users(limit)
+        ]  # fmt: skip
 
     @app.get("/users/examples", response_model=list[int], tags=["users"])
     def example_users(request: Request):
@@ -273,6 +301,16 @@ def create_app(
     @app.get("/pipeline/models", tags=["pipeline"])
     def pipeline_models(request: Request):
         return request.app.state.mlflow.model_versions()
+
+    @app.get("/pipeline/monitoring", tags=["pipeline"])
+    def pipeline_monitoring(limit: int = Query(60, ge=1, le=500)):
+        """Weekly replay results: drift, online hit-rate, batch validation."""
+        return pipeline.replay_history(settings, limit)
+
+    @app.get("/pipeline/alerts", tags=["pipeline"])
+    def pipeline_alerts():
+        """Alerts currently active in Alertmanager."""
+        return pipeline.active_alerts(settings)
 
     return app
 

@@ -151,3 +151,49 @@ def test_canary_requires_url(settings):
     bad = Settings(**{**settings.__dict__, "canary_weight": 0.5, "canary_model_url": ""})
     with pytest.raises(ValueError, match="CANARY_MODEL_URL"):
         bad.validate()
+
+
+def test_list_app_profiles_for_existing_profile_picker(client):
+    a = client.post("/users", json={"name": "Asha"}).json()
+    b = client.post("/users", json={"name": "Ben"}).json()
+    client.put(f"/users/{a['user_id']}/ratings", json={"movie_id": 1, "rating": 4})
+    profiles = client.get("/users").json()
+    assert [p["name"] for p in profiles] == ["Ben", "Asha"]  # newest first
+    assert profiles[1]["n_ratings"] == 1 and profiles[0]["user_id"] == b["user_id"]
+
+
+def test_metrics_report_model_server_liveness(client, fake_model):
+    assert 'cinematch_model_server_up{variant="stable"} 1.0' in client.get("/metrics").text
+    fake_model.down = True
+    assert 'cinematch_model_server_up{variant="stable"} 0.0' in client.get("/metrics").text
+
+
+def test_alertmanager_webhook_is_counted(client):
+    payload = {
+        "status": "firing",
+        "receiver": "backend-webhook",
+        "alerts": [
+            {"status": "firing", "labels": {"alertname": "DataDriftDetected", "feature": "genre"},
+             "annotations": {"summary": "drift"}},
+            {"status": "resolved", "labels": {"alertname": "ModelServerDown"}, "annotations": {}},
+        ],
+        "groupLabels": {}, "version": "4",
+    }  # fmt: skip
+    assert client.post("/alerts/webhook", json=payload).status_code == 204
+    text = client.get("/metrics").text
+    assert (
+        'cinematch_alerts_received_total{alertname="DataDriftDetected",status="firing"} 1.0' in text
+    )
+    assert 'alertname="ModelServerDown",status="resolved"' in text
+
+
+def test_monitoring_and_alerts_endpoints_degrade_gracefully(client, settings):
+    assert client.get("/pipeline/monitoring").json()["available"] is False
+    assert client.get("/pipeline/alerts").json()["available"] is False  # no alertmanager in tests
+    mon = settings.monitoring_dir
+    mon.mkdir(parents=True)
+    (mon / "replay_history.jsonl").write_text(
+        '{"week": "2019-01-07"}\nnot json\n{"week": "2019-01-14"}\n'
+    )
+    weeks = client.get("/pipeline/monitoring").json()["weeks"]
+    assert [w["week"] for w in weeks] == ["2019-01-07", "2019-01-14"]  # corrupt line skipped

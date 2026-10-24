@@ -7,6 +7,8 @@
 #
 # Services talk to each other only over REST on the compose network:
 #   frontend -> backend -> model-server ; backend -> mlflow ; model-server -> mlflow
+# Monitoring: prometheus scrapes backend / pushgateway / node-exporter, evaluates the alert
+# rules and sends alerts to alertmanager -> backend webhook; grafana shows the dashboards.
 # All ports are bound to 127.0.0.1, so nothing is exposed outside this laptop.
 # Training (DVC/Spark) still runs on the host and logs to the mlflow service on :5000.
 
@@ -74,6 +76,7 @@ services:
       CANARY_MODEL_URL: ${CANARY_MODEL_URL:-}
       CANARY_WEIGHT: ${CANARY_WEIGHT:-0}
       MLFLOW_TRACKING_URI: http://mlflow:5000
+      ALERTMANAGER_URL: http://alertmanager:9093
       REPO_DIR: /repo
       SERVING_DIR: /repo/data/serving
       APP_DB: /appdata/app.db
@@ -102,6 +105,87 @@ services:
       BACKEND_URL: http://backend:8000
       PUBLIC_MLFLOW_URL: http://localhost:5000
       PUBLIC_API_URL: http://localhost:8000
+      PUBLIC_GRAFANA_URL: http://localhost:3000
+      PUBLIC_PROMETHEUS_URL: http://localhost:9090
+      PUBLIC_ALERTMANAGER_URL: http://localhost:9093
     ports:
       - "127.0.0.1:8501:8501"
     restart: unless-stopped
+
+  # ------------------------------------------------------------------ monitoring
+  prometheus:
+    image: prom/prometheus:v3.7.3
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle          # reload config: curl -X POST localhost:9090/-/reload
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.29.0
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - "127.0.0.1:9093:9093"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9093/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  pushgateway:                          # the weekly replay job (runs on the host) pushes here
+    image: prom/pushgateway:v1.11.2
+    ports:
+      - "127.0.0.1:9091:9091"
+    restart: unless-stopped
+
+  node-exporter:                        # laptop CPU / memory / disk
+    image: prom/node-exporter:v1.10.2
+    command:
+      - --path.rootfs=/host
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.2.1
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-cinematch}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"         # read-only viewing without login
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/cinematch.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: unless-stopped
+
+volumes:
+  prometheus_data:
+  grafana_data:

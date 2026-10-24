@@ -1,0 +1,103 @@
+# Unit tests for alert_rules.yml:   promtool test rules monitoring/prometheus/alert_rules_test.yml
+rule_files:
+  - alert_rules.yml
+
+evaluation_interval: 15s
+
+tests:
+  - name: model server down for >1m fires, a short blip does not
+    interval: 15s
+    input_series:
+      - series: 'cinematch_model_server_up{variant="stable"}'
+        values: '1 0 1 1 0 0 0 0 0 0'        # blip at 15s, then down from 60s
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: ModelServerDown
+        exp_alerts: []
+      - eval_time: 135s
+        alertname: ModelServerDown
+        exp_alerts:
+          - exp_labels: {severity: critical, component: model-server, variant: stable}
+            exp_annotations:
+              summary: "Model server is down - users get errors instead of recommendations"
+              description: "The backend cannot reach the MLflow model server (/ping failed for 1 minute)."
+
+  - name: 5xx error rate above 5 percent fires after 2 minutes
+    interval: 15s
+    input_series:
+      - series: 'cinematch_http_requests_total{method="GET",route="/users/{user_id}/recommendations",status="200"}'
+        values: '0+90x40'
+      - series: 'cinematch_http_requests_total{method="GET",route="/users/{user_id}/recommendations",status="503"}'
+        values: '0+10x40'                      # 10% errors
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: critical, component: backend}
+            exp_annotations:
+              summary: "More than 5% of API requests fail with 5xx"
+              description: "5xx share is 10% over the last 5 minutes."
+
+  - name: healthy traffic raises no error alert
+    interval: 15s
+    input_series:
+      - series: 'cinematch_http_requests_total{method="GET",route="/movies/search",status="200"}'
+        values: '0+50x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HighErrorRate
+        exp_alerts: []
+
+  - name: drift alert only for the feature above 0.2
+    interval: 1m
+    input_series:
+      - series: 'cinematch_drift_psi{feature="rating",job="cinematch_replay"}'
+        values: '0.03 0.03'
+      - series: 'cinematch_drift_psi{feature="genre",job="cinematch_replay"}'
+        values: '0.05 0.35'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: DataDriftDetected
+        exp_alerts:
+          - exp_labels: {severity: warning, component: data, action: retrain, feature: genre, job: cinematch_replay}
+            exp_annotations:
+              summary: "Significant drift in genre distribution (PSI > 0.2)"
+              description: "PSI=0.350 against the training data."
+
+  - name: low hit-rate for returning users triggers retrain alert
+    interval: 1m
+    input_series:
+      - series: 'cinematch_online_hit_rate_at_10{segment="warm",variant="all",job="cinematch_replay"}'
+        values: '0.30 0.02'
+      - series: 'cinematch_online_hit_rate_at_10{segment="cold",variant="all",job="cinematch_replay"}'
+        values: '0.01 0.01'                    # cold users are not part of this alert
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: OnlineHitRateLow
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: OnlineHitRateLow
+        exp_alerts:
+          - exp_labels: {severity: warning, component: model, action: retrain, segment: warm, variant: all, job: cinematch_replay}
+            exp_annotations:
+              summary: "Online hit-rate@10 for returning users dropped below 15%"
+              description: "Only 2% of users liked a recommended movie this week."
+
+  - name: rejected weekly batch
+    interval: 1m
+    input_series:
+      - series: 'cinematch_replay_validation_failed_checks{severity="critical",job="cinematch_replay"}'
+        values: '0 2'
+      - series: 'cinematch_replay_validation_failed_checks{severity="warning",job="cinematch_replay"}'
+        values: '1 1'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: ReplayBatchRejected
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: ReplayBatchRejected
+        exp_alerts:
+          - exp_labels: {severity: critical, component: data, job: cinematch_replay}
+            exp_annotations:
+              summary: "Weekly batch failed critical data checks"
+              description: "2 critical check(s) failed - the batch was not accepted."

@@ -106,6 +106,38 @@ docker compose ps                        # all services should become "healthy"
   never a 500, and the rest of the app keeps working.
 - Training still runs on the host (`dvc repro`) and logs to the `mlflow` container on port 5000.
 
+## Monitoring & alerting (Phase 8a)
+
+| Service | Port | What it does |
+|---|---|---|
+| `prometheus` | 9090 | Scrapes backend, Pushgateway, node-exporter; evaluates `monitoring/prometheus/alert_rules.yml` |
+| `alertmanager` | 9093 | Groups alerts, notifies the backend webhook (`/alerts/webhook`) |
+| `pushgateway` | 9091 | Receives metrics from the weekly replay batch job |
+| `node-exporter` | - | Laptop CPU / memory / disk |
+| `grafana` | 3000 | "CineMatch - service & model monitoring" dashboard (anonymous view; admin / `cinematch`) |
+
+**Weekly replay** - plays the held-back 2019 ratings back one week at a time as live traffic:
+
+```bash
+python -m cinematch.monitoring.replay --next          # one week
+python -m cinematch.monitoring.replay --weeks 6       # six weeks, 20 s apart (so Prometheus sees each)
+python -m cinematch.monitoring.replay --status        # progress
+```
+
+Each week: validate the batch, measure drift vs training data (PSI of rating and genre
+distributions, share of new users / movies), measure **online hit-rate@10** by asking the live
+backend for each active user's top-10 and checking the movies they then rated >= 4, then push
+everything to Prometheus and `monitoring_state/replay_history.jsonl` (shown in the pipeline console).
+
+**Alerts** (11 rules, unit-tested with `promtool test rules`): BackendDown, ModelServerDown,
+HighErrorRate, SlowRecommendations, ModelErrors, ReplayBatchRejected, DataDriftDetected,
+OnlineHitRateLow, ReplayNotRunning, HostMemoryHigh, HostDiskAlmostFull.
+Alerts labelled `action=retrain` will trigger retraining in Phase 8b.
+
+```bash
+./scripts/check_monitoring.sh    # validate Prometheus/Alertmanager configs + run alert rule tests
+```
+
 ## Data sources
 
 - MovieLens 25M - F. Maxwell Harper and Joseph A. Konstan. 2015. The MovieLens Datasets: History and Context. ACM TiiS 5(4).
