@@ -86,7 +86,7 @@ monitoring:                     # weekly replay (python -m cinematch.monitoring.
   sample_cold_users: 100        # brand-new users, served by popularity
 
 retrain:                        # automated retraining (Airflow DAGs cinematch_weekly / cinematch_retrain)
-  through_week: ""              # replay weeks up to this one join the training data; set by the retrain DAG
+  through_week: "2019-02-04"              # replay weeks up to this one join the training data; set by the retrain DAG
   max_psi: 0.2                  # retrain if rating or genre PSI of the week exceeds this
   min_warm_hit_rate: 0.06       # ... or returning users' online hit-rate@10 drops below this
   max_model_age_weeks: 8        # ... or the champion has not seen this many replayed weeks
