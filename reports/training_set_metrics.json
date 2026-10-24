@@ -1,8 +1,8 @@
 {
-  "through_week": null,
-  "replay_weeks_added": 0,
+  "through_week": "2019-02-04",
+  "replay_weeks_added": 6,
   "history_ratings": 23799461,
-  "replay_ratings_added": 0,
-  "training_ratings": 23799461,
-  "seconds": 1.0
+  "replay_ratings_added": 191844,
+  "training_ratings": 23991305,
+  "seconds": 1.2
 }

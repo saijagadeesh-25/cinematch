@@ -31,11 +31,11 @@
     },
     "latency": {
       "passed": true,
-      "detail": "p50 1.38 ms, p95 1.42 ms (limit 200.0)"
+      "detail": "p50 0.93 ms, p95 0.96 ms (limit 200.0)"
     },
     "beats_popularity": {
       "passed": true,
-      "detail": "ALS NDCG@10 0.0877 vs popularity 0.0319"
+      "detail": "ALS NDCG@10 0.0959 vs popularity 0.0349"
     }
   }
 }
