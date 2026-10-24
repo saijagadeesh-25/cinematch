@@ -24,6 +24,10 @@ scrape_configs:
     static_configs:
       - targets: ["pushgateway:9091"]
 
+  - job_name: qdrant             # vector database behind semantic search
+    static_configs:
+      - targets: ["qdrant:6333"]
+
   - job_name: node               # host CPU / memory / disk
     static_configs:
       - targets: ["node-exporter:9100"]

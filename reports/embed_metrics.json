@@ -1,0 +1,33 @@
+{
+  "model": "BAAI/bge-small-en-v1.5",
+  "dim": 384,
+  "movies": 62423,
+  "movies_with_overview": 41992,
+  "model_load_seconds": 0.5,
+  "embed_seconds": 2134.1,
+  "movies_per_second": 29.3,
+  "self_retrieval_at_1": 0.962,
+  "genre_overlap_at_10": 0.815,
+  "self_retrieval_misses": [
+    2819,
+    152890,
+    165719,
+    122785,
+    173941,
+    108802,
+    171845,
+    78097,
+    89028,
+    133369,
+    135510,
+    2964,
+    44124,
+    26989,
+    161674,
+    104372,
+    44590,
+    86791,
+    32211
+  ],
+  "passed": true
+}

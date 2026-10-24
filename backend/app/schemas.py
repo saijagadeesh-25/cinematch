@@ -112,11 +112,23 @@ class RatingList(BaseModel):
     items: list[Rating]
 
 
+class SearchHit(Movie):
+    score: float = Field(description="cosine similarity to the query, -1..1")
+
+
+class SemanticSearchResponse(BaseModel):
+    query: str
+    items: list[SearchHit]
+    model: str
+    took_ms: float
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok", "degraded"]
     model_server: bool
     canary_model_server: bool | None = None
     mlflow: bool
+    search: bool = False
     catalogue_movies: int
     history_users: int
 

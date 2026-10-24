@@ -7,3 +7,5 @@ pyarrow
 numpy
 pyyaml
 prometheus-client==0.26.0
+qdrant-client==1.19.0
+fastembed==0.8.1

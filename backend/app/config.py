@@ -36,6 +36,13 @@ class Settings:
         default_factory=lambda: _env("ALERTMANAGER_URL", "http://127.0.0.1:9093")
     )
 
+    # semantic search: Qdrant (":memory:" in tests) + the query embedding model
+    qdrant_url: str = field(default_factory=lambda: _env("QDRANT_URL", "http://127.0.0.1:6333"))
+    search_alias: str = field(default_factory=lambda: _env("SEARCH_ALIAS", "movies"))
+    search_model: str = field(
+        default_factory=lambda: _env("SEARCH_MODEL", "BAAI/bge-small-en-v1.5")
+    )
+
     # files produced by the DVC pipeline (read-only) and the app's own database
     repo_dir: Path = field(default_factory=lambda: Path(_env("REPO_DIR", ".")))
     serving_dir: Path = field(default_factory=lambda: Path(_env("SERVING_DIR", "data/serving")))

@@ -16,7 +16,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.config import Settings  # noqa: E402
 from app.main import create_app  # noqa: E402
+from app.embedding import HashEmbedder  # noqa: E402
 from app.model_client import ModelClient  # noqa: E402
+from app.search import SemanticSearch  # noqa: E402
 
 MOVIES = [
     (1, "Toy Story", 1995, ["Adventure", "Animation"], "Toys come alive.", "/toy.jpg", 500, 3.9),
@@ -93,14 +95,39 @@ def settings(tmp_path):
         model_url="http://model:5001",
         mlflow_url="http://127.0.0.1:9",  # nothing listens here -> "unavailable"
         alertmanager_url="http://127.0.0.1:9",  # never hit a real Alertmanager from tests
+        qdrant_url=":memory:",
+        search_model="hash:64",
         repo_dir=repo,
         serving_dir=repo / "data" / "serving",
         app_db=tmp_path / "app.db",
     )
 
 
+def index_movies(embedder, alias: str = "movies"):
+    """In-memory Qdrant holding the test catalogue, like the search_index stage builds it."""
+    from qdrant_client import QdrantClient, models
+
+    qc = QdrantClient(":memory:")
+    qc.create_collection("movies_test", vectors_config=models.VectorParams(
+        size=embedder.dim, distance=models.Distance.COSINE))  # fmt: skip
+    texts = [f"{t} ({y}). Genres: {', '.join(g)}. {o or ''}" for _, t, y, g, o, *_ in MOVIES]
+    qc.upsert("movies_test", points=models.Batch(
+        ids=[m[0] for m in MOVIES], vectors=embedder.passages(texts).tolist(),
+        payloads=[{"movie_id": m[0], "year": m[2], "genres": m[3]} for m in MOVIES]))  # fmt: skip
+    create = models.CreateAlias(collection_name="movies_test", alias_name=alias)
+    qc.update_collection_aliases(
+        change_aliases_operations=[models.CreateAliasOperation(create_alias=create)])
+    return qc
+
+
 @pytest.fixture()
-def client(settings, fake_model):
+def search_engine(settings):
+    embedder = HashEmbedder(64)
+    return SemanticSearch(settings, client=index_movies(embedder), embedder=embedder)
+
+
+@pytest.fixture()
+def client(settings, fake_model, search_engine):
     model = ModelClient(settings, transport=httpx.MockTransport(fake_model))
-    with TestClient(create_app(settings, model_client=model)) as c:
+    with TestClient(create_app(settings, model_client=model, search=search_engine)) as c:
         yield c

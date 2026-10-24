@@ -14,6 +14,8 @@ dependencies:
       - mlflow==3.17.2
       - great_expectations==1.24.1
       - dvc==3.67.1
+      - qdrant-client==1.19.0
+      - fastembed==0.8.1
       - pyyaml
       - python-dotenv
       - pytest

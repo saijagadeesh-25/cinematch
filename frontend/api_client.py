@@ -60,6 +60,16 @@ class Api:
             params["genre"] = genre
         return self._call("GET", "/movies/search", params=params)
 
+    def semantic_search(self, q: str, genre: str | None = None, year_from: int | None = None,
+                        year_to: int | None = None, limit: int = 10):  # fmt: skip
+        params = {"q": q, "limit": limit, "genre": genre, "year_from": year_from,
+                  "year_to": year_to}  # fmt: skip
+        return self._call("GET", "/movies/semantic-search",
+                          params={k: v for k, v in params.items() if v is not None})  # fmt: skip
+
+    def similar(self, movie_id: int, limit: int = 10):
+        return self._call("GET", f"/movies/{int(movie_id)}/similar", params={"limit": limit})
+
     def popular(self, limit: int = 20):
         return self._call("GET", "/movies/popular", params={"limit": limit})
 

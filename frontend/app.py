@@ -72,7 +72,8 @@ def rate_widget(movie: dict, key_prefix: str) -> None:
             refresh_user()
 
 
-def movie_card(movie: dict, key_prefix: str, show_rank: bool = False) -> None:
+def movie_card(movie: dict, key_prefix: str, show_rank: bool = False,
+               similar_button: bool = False) -> None:  # fmt: skip
     with st.container(border=True):
         left, right = st.columns([1, 3])
         if movie.get("poster_url"):
@@ -81,16 +82,21 @@ def movie_card(movie: dict, key_prefix: str, show_rank: bool = False) -> None:
             left.markdown("### 🎞️")
         title = f"{movie['title']} ({movie['year']})" if movie.get("year") else movie["title"]
         prefix = f"#{movie['rank']} · " if show_rank else ""
-        right.markdown(f"**{prefix}{title}**")
-        meta = " · ".join(movie.get("genres", [])[:4])
+        match = f"  ·  {movie['score']:.0%} match" if "score" in movie and not show_rank else ""
+        right.markdown(f"**{prefix}{title}**{match}")
+        meta = list(movie.get("genres", [])[:4])
         if movie.get("avg_rating"):
-            meta += f"  ·  avg {movie['avg_rating']:.1f}★ from {movie['n_ratings']:,} ratings"
-        right.caption(meta)
+            meta.append(f"avg {movie['avg_rating']:.1f}★ from {movie['n_ratings']:,} ratings")
+        right.caption(" · ".join(meta))
         if movie.get("overview"):
             text = movie["overview"]
             right.write(text if len(text) < 240 else text[:240].rsplit(" ", 1)[0] + "…")
         with right:
             rate_widget(movie, key_prefix)
+            if similar_button and st.button("More like this", key=f"{key_prefix}-sim-"
+                                            f"{movie['movie_id']}"):  # fmt: skip
+                st.session_state["similar_to"] = movie
+                st.rerun()
 
 
 # ------------------------------------------------------------------ sidebar: profile
@@ -203,6 +209,63 @@ def page_rate() -> None:
             movie_card(movie, "rate")
 
 
+EXAMPLE_QUERIES = [
+    "a space adventure with robots",
+    "a heist that goes wrong",
+    "romantic comedy in paris",
+    "a dog trying to get home",
+    "detective hunting a serial killer",
+]
+
+
+def page_discover() -> None:
+    st.header("Discover movies")
+    st.caption("Describe the kind of movie you want in your own words - we match it against "
+               "the plot, genres and title of every movie (semantic search).")  # fmt: skip
+    if "discover_q" not in st.session_state:
+        st.session_state["discover_q"] = ""
+    chips = st.columns(len(EXAMPLE_QUERIES))
+    for col, example in zip(chips, EXAMPLE_QUERIES):
+        if col.button(example, key=f"ex-{example}", width="stretch"):
+            st.session_state["discover_q"] = example
+            st.session_state.pop("similar_to", None)
+    query = st.text_input(
+        "What are you in the mood for?", key="discover_q",
+        placeholder="e.g. a feel-good movie about friendship and cooking",
+    )  # fmt: skip
+    c1, c2, c3 = st.columns([2, 3, 1])
+    genres = safe(api.genres) or []
+    genre = c1.selectbox("Genre", ["Any"] + genres, key="discover_genre")
+    years = c2.slider("Released between", 1900, 2025, (1900, 2025), key="discover_years")
+    limit = c3.selectbox("Results", [10, 20, 30], key="discover_limit")
+
+    similar_to = st.session_state.get("similar_to")
+    if similar_to:
+        st.subheader(f"Movies like {similar_to['title']}")
+        if st.button("← Back to search results"):
+            st.session_state.pop("similar_to")
+            st.rerun()
+        result = safe(api.similar, similar_to["movie_id"], limit)
+    elif len(query.strip()) >= 2:
+        year_from, year_to = (None, None) if years == (1900, 2025) else years
+        result = safe(api.semantic_search, query.strip(),
+                      None if genre == "Any" else genre, year_from, year_to, limit)  # fmt: skip
+    else:
+        st.info("Type a description above or pick one of the examples.")
+        return
+    if not result:
+        return
+    if not result["items"]:
+        st.warning("Nothing matched - try fewer filters or a different description.")
+        return
+    st.caption(f"{len(result['items'])} results in {result['took_ms']:.0f} ms · "
+               f"model {result['model']}")  # fmt: skip
+    cols = st.columns(2)
+    for i, movie in enumerate(result["items"]):
+        with cols[i % 2]:
+            movie_card(movie, "disc", similar_button=True)
+
+
 def page_my_ratings() -> None:
     st.header("My ratings")
     user = current_user()
@@ -257,6 +320,14 @@ def stage_summary(stage: str, m: dict | None) -> str:
             return f"version {m['version']} · champion v{m['champion_version']}"
         if stage == "serving_store":
             return f"{m['users']:,} users · {m['ratings']:,} ratings"
+        if stage == "training_set":
+            return (f"{m['training_ratings']:,} ratings · {m['replay_weeks_added']} replay weeks "
+                    "added")  # fmt: skip
+        if stage == "embed_movies":
+            return (f"{m['movies']:,} movies · {m['movies_per_second']:,.0f}/s · "
+                    f"self-retrieval {m['self_retrieval_at_1']:.0%}")  # fmt: skip
+        if stage == "search_index":
+            return f"{m['points']:,} vectors in {m['collection']} (alias {m['alias']})"
     except (KeyError, TypeError, ValueError):
         pass
     return ""
@@ -492,6 +563,7 @@ training pipeline for operators.
 
 PAGES = {
     "🎯 Recommendations": page_recommendations,
+    "🔎 Discover": page_discover,
     "⭐ Rate movies": page_rate,
     "📋 My ratings": page_my_ratings,
     "🛠️ Pipeline console": page_pipeline,

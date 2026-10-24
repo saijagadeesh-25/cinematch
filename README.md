@@ -129,8 +129,8 @@ distributions, share of new users / movies), measure **online hit-rate@10** by a
 backend for each active user's top-10 and checking the movies they then rated >= 4, then push
 everything to Prometheus and `monitoring_state/replay_history.jsonl` (shown in the pipeline console).
 
-**Alerts** (11 rules, unit-tested with `promtool test rules`): BackendDown, ModelServerDown,
-HighErrorRate, SlowRecommendations, ModelErrors, ReplayBatchRejected, DataDriftDetected,
+**Alerts** (12 rules, unit-tested with `promtool test rules`): BackendDown, ModelServerDown,
+HighErrorRate, SlowRecommendations, ModelErrors, SearchUnavailable, ReplayBatchRejected, DataDriftDetected,
 OnlineHitRateLow, ReplayNotRunning, HostMemoryHigh, HostDiskAlmostFull.
 Alerts labelled `action=retrain` trigger retraining (Phase 8b).
 
@@ -173,6 +173,25 @@ Results: Pipeline console, MLflow run `canary-vN`, `monitoring_state/canary_hist
 ```bash
 python -m cinematch.retrain.cycle status        # retrain + canary state
 python -m cinematch.retrain.cycle decide        # what would the weekly DAG decide now?
+```
+
+## Semantic movie search (Phase 5)
+
+```
+data/processed/movies.parquet --embed_movies--> data/search/movie_vectors.npz --search_index--> Qdrant (alias "movies")
+```
+
+| Stage / service | What it does |
+|---|---|
+| `embed_movies` (DVC) | "Title (year). Genres: ... . TMDB overview" -> 384-d vector with `BAAI/bge-small-en-v1.5` (fastembed / ONNX Runtime, no PyTorch). Fails if a movie's own overview doesn't find it first for >= 70% of a sample (`self_retrieval@1`); also reports `genre_overlap@10`. Logged to MLflow with example queries |
+| `search_index` (DVC) | Loads the vectors into a new collection `movies_<md5>`, verifies count + self-hits, then switches the alias `movies` atomically (blue/green); keeps the previous collection for `python -m cinematch.search.index --rollback` |
+| `qdrant` (compose, :6333) | Vector database (cosine, payload indexes on genres / year); scraped by Prometheus |
+| backend | `GET /movies/semantic-search?q=...&genre=&year_from=&year_to=` and `GET /movies/{id}/similar`; the image bakes in the same embedding model. Qdrant down / no index -> 503 `search_unavailable`, everything else keeps working; `cinematch_search_up` + alert SearchUnavailable |
+| frontend | **Discover** page: describe a movie in your own words, filter by genre / years, "More like this" |
+
+```bash
+docker compose up -d qdrant
+dvc repro search_index          # embeds (first run downloads the model) and indexes
 ```
 
 ## Data sources

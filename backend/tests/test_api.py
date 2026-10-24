@@ -1,5 +1,7 @@
 import json
 
+import httpx
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -212,3 +214,60 @@ def test_retraining_endpoint_reads_dag_state(client, settings):
     assert body["available"] and body["state"]["champion_through_week"] == "2019-02-11"
     assert len(body["decisions"]) == 1 and body["canaries"][0]["outcome"] == "promoted"
     assert body["canary"] == {"active": False}
+
+
+def test_semantic_search_finds_by_description(client):
+    body = client.get("/movies/semantic-search", params={"q": "star wars farm boy"}).json()
+    assert body["model"] == "hash:64" and body["took_ms"] >= 0
+    ids = [m["movie_id"] for m in body["items"]]
+    assert ids[0] == 260 and len(ids) == 5  # whole test catalogue, best match first
+    top = body["items"][0]
+    assert top["title"].startswith("Star Wars") and -1 <= top["score"] <= 1
+
+    drama = client.get("/movies/semantic-search", params={"q": "prison", "genre": "Drama"}).json()
+    assert [m["movie_id"] for m in drama["items"]] == [318]
+    old = client.get("/movies/semantic-search",
+                     params={"q": "space", "year_from": 1970, "year_to": 1980}).json()  # fmt: skip
+    assert {m["movie_id"] for m in old["items"]} == {260, 1196}
+
+
+def test_similar_movies_excludes_itself(client):
+    body = client.get("/movies/260/similar", params={"limit": 2}).json()
+    ids = [m["movie_id"] for m in body["items"]]
+    assert 260 not in ids and len(ids) == 2  # (hash test embedder: order is not semantic)
+    assert body["query"].startswith("Star Wars")
+    assert client.get("/movies/424242/similar").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "params, status",
+    [({"q": "x"}, 422), ({}, 422), ({"q": "space", "year_from": 2000, "year_to": 1990}, 400),
+     ({"q": "space", "limit": 99}, 422)],
+)  # fmt: skip
+def test_semantic_search_validates_input(client, params, status):
+    resp = client.get("/movies/semantic-search", params=params)
+    assert resp.status_code == status and resp.json()["error"]["message"]
+
+
+def test_search_down_gives_503_and_rest_keeps_working(settings, fake_model):
+    from app.embedding import HashEmbedder
+    from app.search import SemanticSearch
+
+    # no alias in an empty in-memory Qdrant = index never built
+    engine = SemanticSearch(settings, embedder=HashEmbedder(64))
+    model = ModelClient(settings, transport=httpx.MockTransport(fake_model))
+    with TestClient(create_app(settings, model_client=model, search=engine)) as c:
+        resp = c.get("/movies/semantic-search", params={"q": "space robots"})
+        assert resp.status_code == 503 and resp.json()["error"]["code"] == "search_unavailable"
+        health = c.get("/health").json()
+        assert health["search"] is False and health["status"] == "ok"
+        assert "cinematch_search_up 0.0" in c.get("/metrics").text
+        assert c.get("/movies/search", params={"q": "toy"}).status_code == 200
+
+
+def test_index_built_with_another_model_is_refused(settings, search_engine):
+    from app.search import SemanticSearch
+
+    (settings.reports_dir / "search_index.json").write_text(json.dumps({"model": "other-model"}))
+    engine = SemanticSearch(settings, client=search_engine.client, embedder=search_engine._embedder)
+    assert engine.ping() is False and "other-model" in engine.problem

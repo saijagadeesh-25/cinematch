@@ -8,6 +8,7 @@
 # Services talk to each other only over REST on the compose network:
 #   frontend -> backend -> model-server ; backend -> mlflow ; model-server -> mlflow
 #   during a canary rollout the backend sends CANARY_WEIGHT of the traffic to model-canary
+#   semantic search: backend -> qdrant (vectors built on the host by dvc stage search_index)
 # Monitoring: prometheus scrapes backend / pushgateway / node-exporter, evaluates the alert
 # rules and sends alerts to alertmanager -> backend webhook; grafana shows the dashboards.
 # All ports are bound to 127.0.0.1, so nothing is exposed outside this laptop.
@@ -88,7 +89,10 @@ services:
     restart: "no"
 
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      args:
+        SEARCH_MODEL: ${SEARCH_MODEL:-BAAI/bge-small-en-v1.5}   # = params.yaml search.model
     image: cinematch-backend:latest
     user: *runtime-user
     depends_on:
@@ -100,6 +104,8 @@ services:
       CANARY_WEIGHT: ${CANARY_WEIGHT:-0}
       MLFLOW_TRACKING_URI: http://mlflow:5000
       ALERTMANAGER_URL: http://alertmanager:9093
+      QDRANT_URL: http://qdrant:6333
+      SEARCH_ALIAS: movies
       REPO_DIR: /repo
       SERVING_DIR: /repo/data/serving
       APP_DB: /appdata/app.db
@@ -134,6 +140,16 @@ services:
       PUBLIC_AIRFLOW_URL: http://localhost:8080
     ports:
       - "127.0.0.1:8501:8501"
+    restart: unless-stopped
+
+  qdrant:                               # vector database for semantic movie search (Phase 5)
+    image: qdrant/qdrant:v1.19.0        # filled by the DVC stage search_index (from the host)
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    ports:
+      - "127.0.0.1:6333:6333"
     restart: unless-stopped
 
   # ------------------------------------------------------------------ monitoring
@@ -211,5 +227,6 @@ services:
     restart: unless-stopped
 
 volumes:
+  qdrant_data:
   prometheus_data:
   grafana_data:

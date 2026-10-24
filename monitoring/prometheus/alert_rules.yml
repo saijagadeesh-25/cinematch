@@ -47,6 +47,14 @@ groups:
           summary: "Model server calls are failing"
           description: "{{ $value }} failed model calls in the last 5 minutes."
 
+      - alert: SearchUnavailable
+        expr: cinematch_search_up == 0
+        for: 5m
+        labels: {severity: warning, component: search}
+        annotations:
+          summary: "Semantic movie search is unavailable"
+          description: "Qdrant is down, the 'movies' alias is missing or the index was built with another embedding model. Recommendations are not affected."
+
   - name: cinematch-data-and-model
     rules:
       - alert: ReplayBatchRejected

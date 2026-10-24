@@ -33,6 +33,7 @@ from app.metrics import (
     MODEL_SERVER_UP,
     RATINGS_SUBMITTED,
     REGISTRY,
+    SEARCH_UP,
 )
 from app.model_client import ModelClient
 from app.schemas import (
@@ -45,10 +46,13 @@ from app.schemas import (
     RatingIn,
     RatingList,
     RecommendationResponse,
+    SearchHit,
+    SemanticSearchResponse,
     StatelessRecommendationRequest,
     User,
     UserCreate,
 )
+from app.search import SemanticSearch
 from app.service import RecommenderService
 from app.store import AppStore
 
@@ -61,7 +65,9 @@ ERRORS = {code: {"model": ErrorResponse} for code in (400, 404, 422, 503)}
 
 
 def create_app(
-    settings: Settings | None = None, model_client: ModelClient | None = None
+    settings: Settings | None = None,
+    model_client: ModelClient | None = None,
+    search: SemanticSearch | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
 
@@ -73,6 +79,7 @@ def create_app(
         model = model_client or ModelClient(settings)
         app.state.service = RecommenderService(catalog, history, store, model)
         app.state.mlflow = pipeline.MlflowInfo(settings)
+        app.state.search = search or SemanticSearch(settings)
         CATALOGUE_SIZE.set(len(catalog))
         APP_USERS.set(store.count_users())
         BUILD.info({"version": API_VERSION, "model_url": settings.model_url})
@@ -155,6 +162,7 @@ def create_app(
             model_server=model_ok,
             canary_model_server=canary,
             mlflow=request.app.state.mlflow.ping(),
+            search=request.app.state.search.ping(),
             catalogue_movies=len(s.catalog),
             history_users=len(s.history),
         )
@@ -166,6 +174,7 @@ def create_app(
         MODEL_SERVER_UP.labels("stable").set(1 if model.ping("stable") else 0)
         if settings.canary_model_url:
             MODEL_SERVER_UP.labels("canary").set(1 if model.ping("canary") else 0)
+        SEARCH_UP.set(1 if request.app.state.search.ping() else 0)
         return Response(generate_latest(REGISTRY), media_type=CONTENT_TYPE_LATEST)
 
     @app.post("/alerts/webhook", status_code=204, tags=["ops"])
@@ -190,6 +199,30 @@ def create_app(
         items, total = svc(request).catalog.search(q, limit, genre)
         return MovieList(items=items, total=total)
 
+    def _hits(request: Request, hits: list[tuple[int, float]]) -> list[SearchHit]:
+        movies = svc(request).catalog.many([m for m, _ in hits])
+        return [SearchHit(**movies[m].model_dump(), score=round(s, 4)) for m, s in hits
+                if m in movies]  # fmt: skip
+
+    @app.get("/movies/semantic-search", response_model=SemanticSearchResponse, tags=["movies"],
+             responses=ERRORS)  # fmt: skip
+    def semantic_search(
+        request: Request,
+        q: str = Query(..., min_length=2, max_length=300,
+                       description="describe the movie, e.g. 'a heist that goes wrong'"),
+        genre: str | None = Query(None, max_length=40),
+        year_from: int | None = Query(None, ge=1870, le=2100),
+        year_to: int | None = Query(None, ge=1870, le=2100),
+        limit: int = Query(10, ge=1, le=50),
+    ):
+        """Movies whose plot/genre/title best match a free-text description."""
+        if year_from and year_to and year_from > year_to:
+            raise BadRequestError("year_from must not be after year_to")
+        engine = request.app.state.search
+        hits, took = engine.search(q.strip(), limit, genre, year_from, year_to)
+        return SemanticSearchResponse(query=q.strip(), items=_hits(request, hits),
+                                      model=engine.model_name, took_ms=round(took, 1))  # fmt: skip
+
     @app.get("/movies/popular", response_model=MovieList, tags=["movies"])
     def popular_movies(request: Request, limit: int = Query(20, ge=1, le=100)):
         items = svc(request).catalog.popular(limit)
@@ -205,6 +238,23 @@ def create_app(
         if movie is None:
             raise NotFoundError(f"movie {movie_id} not found")
         return movie
+
+    @app.get("/movies/{movie_id}/similar", response_model=SemanticSearchResponse,
+             tags=["movies"], responses=ERRORS)  # fmt: skip
+    def similar_movies(
+        request: Request,
+        movie_id: int,
+        genre: str | None = Query(None, max_length=40),
+        limit: int = Query(10, ge=1, le=50),
+    ):
+        """Movies with the most similar description (nearest neighbours in Qdrant)."""
+        movie = svc(request).catalog.get(movie_id)
+        if movie is None:
+            raise NotFoundError(f"movie {movie_id} not found")
+        engine = request.app.state.search
+        hits, took = engine.similar(movie_id, limit + 1, genre)
+        return SemanticSearchResponse(query=movie.title, items=_hits(request, hits[:limit]),
+                                      model=engine.model_name, took_ms=round(took, 1))  # fmt: skip
 
     # ------------------------------------------------------------ users and ratings
     @app.post("/users", response_model=User, status_code=201, tags=["users"], responses=ERRORS)

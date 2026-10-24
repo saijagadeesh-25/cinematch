@@ -101,3 +101,20 @@ tests:
             exp_annotations:
               summary: "Weekly batch failed critical data checks"
               description: "2 critical check(s) failed - the batch was not accepted."
+
+  - name: search down for 5 minutes fires, recommendations unaffected
+    interval: 1m
+    input_series:
+      - series: 'cinematch_search_up{job="backend"}'
+        values: '1 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: SearchUnavailable
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: SearchUnavailable
+        exp_alerts:
+          - exp_labels: {severity: warning, component: search, job: backend}
+            exp_annotations:
+              summary: "Semantic movie search is unavailable"
+              description: "Qdrant is down, the 'movies' alias is missing or the index was built with another embedding model. Recommendations are not affected."

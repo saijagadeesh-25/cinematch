@@ -32,6 +32,13 @@ class ModelUnavailableError(AppError):
     code = "model_unavailable"
 
 
+class SearchUnavailableError(AppError):
+    """Qdrant down, index missing, or no embedding model - only search is affected."""
+
+    status_code = 503
+    code = "search_unavailable"
+
+
 class StoreUnavailableError(AppError):
     status_code = 503
     code = "store_unavailable"

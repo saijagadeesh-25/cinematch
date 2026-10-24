@@ -33,6 +33,8 @@ STAGE_REPORTS: dict[str, tuple[str, str | None]] = {
     "sanity_gate": ("gate_metrics.json", "passed"),
     "register": ("register.json", None),
     "serving_store": ("serving_store_metrics.json", None),
+    "embed_movies": ("embed_metrics.json", "passed"),
+    "search_index": ("search_index.json", None),
 }
 
 

@@ -150,3 +150,34 @@ stages:
     metrics:
       - reports/serving_store_metrics.json:
           cache: false
+
+  embed_movies:                 # semantic search, step 1: one vector per movie
+    cmd: python -m cinematch.search.embed --params params.yaml
+    deps:
+      - src/cinematch/search/embed.py
+      - src/cinematch/search/embedder.py
+      - data/processed/movies.parquet
+    params:
+      - search.model
+      - search.batch_size
+      - search.eval_sample
+      - search.min_self_retrieval
+      - search.seed
+    outs:
+      - data/search/movie_vectors.npz
+    metrics:
+      - reports/embed_metrics.json:
+          cache: false
+
+  search_index:                 # semantic search, step 2: vectors -> Qdrant (needs: docker compose up -d qdrant)
+    cmd: python -m cinematch.search.index --params params.yaml
+    deps:
+      - src/cinematch/search/index.py
+      - data/search/movie_vectors.npz
+      - data/processed/movies.parquet
+    params:
+      - search.alias
+      - search.keep_collections
+    metrics:
+      - reports/search_index.json:
+          cache: false

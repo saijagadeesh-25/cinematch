@@ -50,6 +50,17 @@ MODEL_SERVER_UP = Gauge(
     ["variant"],
     registry=REGISTRY,
 )
+SEARCH_UP = Gauge(
+    "cinematch_search_up",
+    "1 if semantic search (Qdrant + index + embedding model) was usable at the last scrape",
+    registry=REGISTRY,
+)
+SEARCH_QUERIES = Counter(
+    "cinematch_search_queries_total",
+    "Semantic search requests",
+    ["kind", "outcome"],
+    registry=REGISTRY,
+)
 ALERTS_RECEIVED = Counter(
     "cinematch_alerts_received_total",
     "Alert notifications received from Alertmanager",

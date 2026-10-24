@@ -401,3 +401,60 @@ stages:
       hash: md5
       md5: c3692e6ad3429f7c35c63a054f74521a
       size: 176
+  embed_movies:
+    cmd: python -m cinematch.search.embed --params params.yaml
+    deps:
+    - path: data/processed/movies.parquet
+      hash: md5
+      md5: 0f6c147d865f485afc31b91d3666dd42.dir
+      size: 13553108
+      nfiles: 4
+    - path: src/cinematch/search/embed.py
+      hash: md5
+      md5: b0c70350e7fc0fc524eca99027b23f32
+      size: 8362
+    - path: src/cinematch/search/embedder.py
+      hash: md5
+      md5: 5ffd4d3708c3093d99222c98b6f01054
+      size: 2963
+    params:
+      params.yaml:
+        search.batch_size: 32
+        search.eval_sample: 500
+        search.min_self_retrieval: 0.7
+        search.model: BAAI/bge-small-en-v1.5
+        search.seed: 42
+    outs:
+    - path: data/search/movie_vectors.npz
+      hash: md5
+      md5: a1b100d49c150d10f5289287e154a91c
+      size: 96381960
+    - path: reports/embed_metrics.json
+      hash: md5
+      md5: 398bebdb249ae802d4c8215a51250f0b
+      size: 522
+  search_index:
+    cmd: python -m cinematch.search.index --params params.yaml
+    deps:
+    - path: data/processed/movies.parquet
+      hash: md5
+      md5: 0f6c147d865f485afc31b91d3666dd42.dir
+      size: 13553108
+      nfiles: 4
+    - path: data/search/movie_vectors.npz
+      hash: md5
+      md5: a1b100d49c150d10f5289287e154a91c
+      size: 96381960
+    - path: src/cinematch/search/index.py
+      hash: md5
+      md5: c26c9a51dfeda2cdb423f16739cc9ffa
+      size: 8282
+    params:
+      params.yaml:
+        search.alias: movies
+        search.keep_collections: 2
+    outs:
+    - path: reports/search_index.json
+      hash: md5
+      md5: 7faa48db7ff2dddcd565e7fb5b61e6f4
+      size: 249
