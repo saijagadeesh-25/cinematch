@@ -275,13 +275,16 @@ def replay_week(params: dict[str, Any], week: str, push: bool = True) -> dict[st
     if push:
         push_metrics(record, mcfg["pushgateway_url"])
 
-    hr = online["hit_rate"].get("all|all")
+    def fmt(segment: str) -> str:
+        value = online["hit_rate"].get(f"{segment}|all")
+        return f"{value:.3f}" if value is not None else "n/a"
+
     log.info(
         "week %s (%d/%d): %d ratings | rating PSI %.3f genre PSI %.3f new users %.0f%% | "
-        "hit-rate@%d %s | %s",
+        "hit-rate@%d warm %s cold %s all %s | %s",
         week, record["week_index"], len(weeks), len(batch), drift_stats["rating_psi"],
         drift_stats["genre_psi"], 100 * drift_stats["new_user_share"], online["k"],
-        f"{hr:.3f}" if hr is not None else "n/a",
+        fmt("warm"), fmt("cold"), fmt("all"),
         "valid" if validation["passed"] else "INVALID",
     )  # fmt: skip
     if not validation["passed"]:

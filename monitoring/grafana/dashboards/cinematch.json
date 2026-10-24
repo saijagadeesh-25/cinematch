@@ -363,7 +363,8 @@
           "color": {
             "mode": "thresholds"
           },
-          "decimals": 3
+          "decimals": 3,
+          "noValue": "no traffic (5m)"
         },
         "overrides": []
       },
@@ -962,7 +963,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Share of users whose top-10 (from before the week) contained a movie they then rated >= 4",
+      "description": "Share of replayed users who rated >= 4 a movie that was in their top-10 that week. warm = users seen in training (ALS), cold = new users (popularity / fold-in), all = both. 'variant' lines split all users by model variant (canary comparison). Red line = OnlineHitRateLow alert (warm < 6%).",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -994,7 +995,7 @@
               },
               {
                 "color": "green",
-                "value": 0.05
+                "value": 0.06
               }
             ]
           },
@@ -1020,7 +1021,7 @@
             "uid": "prometheus"
           },
           "expr": "cinematch_online_hit_rate_at_10{variant=\"all\"}",
-          "legendFormat": "{{segment}}",
+          "legendFormat": "{{segment}} users",
           "refId": "A",
           "range": true
         },

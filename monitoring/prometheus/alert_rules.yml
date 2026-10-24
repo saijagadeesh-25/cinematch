@@ -64,10 +64,10 @@ groups:
           description: "PSI={{ $value | printf \"%.3f\" }} against the training data."
 
       - alert: OnlineHitRateLow
-        expr: cinematch_online_hit_rate_at_10{segment="warm", variant="all"} < 0.15
+        expr: cinematch_online_hit_rate_at_10{segment="warm", variant="all"} < 0.06
         labels: {severity: warning, component: model, action: retrain}
         annotations:
-          summary: "Online hit-rate@10 for returning users dropped below 15%"
+          summary: "Online hit-rate@10 for returning users dropped below 6%"
           description: "Only {{ $value | humanizePercentage }} of users liked a recommended movie this week."
 
       - alert: ReplayNotRunning

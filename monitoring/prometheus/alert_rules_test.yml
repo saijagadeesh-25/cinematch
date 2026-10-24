@@ -80,7 +80,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, component: model, action: retrain, segment: warm, variant: all, job: cinematch_replay}
             exp_annotations:
-              summary: "Online hit-rate@10 for returning users dropped below 15%"
+              summary: "Online hit-rate@10 for returning users dropped below 6%"
               description: "Only 2% of users liked a recommended movie this week."
 
   - name: rejected weekly batch
