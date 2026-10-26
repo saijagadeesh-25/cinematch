@@ -1,0 +1,144 @@
+"""End-to-end check of the whole DVC pipeline on a tiny synthetic dataset.
+
+In a throwaway folder: generate raw data -> copy dvc.yaml + params.yaml (with small
+settings) -> `dvc repro` every stage -> check the outputs -> `dvc repro` again, which must
+do nothing (the pipeline is reproducible/idempotent). Needs no Docker, no internet and
+no running services: MLflow logs to a local SQLite file, Qdrant runs in memory and the
+search stage uses the test embedder.
+
+    python scripts/ci/pipeline_check.py            # ~3-5 minutes
+    python scripts/ci/pipeline_check.py --keep     # keep the folder for inspection
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from tiny_dataset import make  # noqa: E402
+
+# small, fast settings; everything else comes from the real params.yaml
+OVERRIDES = {
+    "spark": {"driver_memory": "1g", "shuffle_partitions": 4},
+    "als": {"rank": 8, "max_iter": 5, "min_item_ratings": 5},
+    "eval": {"max_eval_users": 200, "batch_size": 128},
+    "gate": {"sample_users": 20, "fold_in_users": 10, "latency_requests": 50,
+             "min_fold_in_cosine": 0.5, "require_beats_popularity": False},
+    "retrain": {"through_week": ""},
+    "search": {"model": "hash:64", "min_self_retrieval": 0.3, "eval_sample": 100,
+               "qdrant_url": ":memory:"},
+}  # fmt: skip
+
+
+def merge(base: dict, extra: dict) -> dict:
+    for key, value in extra.items():
+        if isinstance(value, dict):
+            base[key] = merge(dict(base.get(key) or {}), value)
+        else:
+            base[key] = value
+    return base
+
+
+def dvc(workdir: Path, *args: str) -> subprocess.CompletedProcess:
+    env = {**os.environ, "SPARK_LOCAL_IP": "127.0.0.1", "DVC_PAGER": "cat",
+           "DVC_NO_ANALYTICS": "1", "MLFLOW_TRACKING_URI": f"sqlite:///{workdir}/mlflow.db",
+           "CINEMATCH_ROOT": str(workdir), "CINEMATCH_LOG_DIR": str(workdir / "logs")}  # fmt: skip
+    return subprocess.run([sys.executable, "-m", "dvc", *args], cwd=workdir, env=env,
+                          capture_output=True, text=True)  # fmt: skip
+
+
+def check(workdir: Path) -> list[str]:
+    """Problems found in the outputs (empty = all good)."""
+    rep = workdir / "reports"
+    load = lambda name: json.loads((rep / name).read_text())  # noqa: E731
+    problems = []
+    expect = {
+        "validation_metrics.json": lambda m: m.get("success") is True,
+        "training_set_metrics.json": lambda m: m["training_ratings"] > 0,
+        "train_eval_metrics.json": lambda m: m.get("als_warm_ndcg_at_10", 0) > 0,
+        "gate_metrics.json": lambda m: m.get("passed") is True,
+        "register.json": lambda m: str(m.get("version")) == "1",
+        "serving_store_metrics.json": lambda m: m["users"] > 0,
+        "embed_metrics.json": lambda m: m.get("passed") is True,
+        "search_index.json": lambda m: m["points"] > 0 and m["self_hits"].startswith("50/50"),
+    }
+    for name, ok in expect.items():
+        try:
+            if not ok(load(name)):
+                problems.append(f"{name}: unexpected values {load(name)}")
+        except (OSError, ValueError, KeyError) as exc:
+            problems.append(f"{name}: {exc}")
+    for out in ("data/processed/training_ratings.parquet", "models/cinematch_pyfunc",
+                "data/serving/user_history.npz", "data/search/movie_vectors.npz"):  # fmt: skip
+        if not (workdir / out).exists():
+            problems.append(f"missing output {out}")
+    return problems
+
+
+def run(keep: bool = False, workdir: Path | None = None) -> dict:
+    workdir = workdir or Path(tempfile.mkdtemp(prefix="cinematch-ci-"))
+    started = time.perf_counter()
+    result = {"workdir": str(workdir), "passed": False, "problems": []}
+    try:
+        result["dataset"] = make(workdir)
+        shutil.copy(ROOT / "dvc.yaml", workdir / "dvc.yaml")
+        (workdir / "src").symlink_to(ROOT / "src", target_is_directory=True)
+        params = merge(yaml.safe_load((ROOT / "params.yaml").read_text()), OVERRIDES)
+        (workdir / "params.yaml").write_text(yaml.safe_dump(params, sort_keys=False))
+        subprocess.run(["git", "init", "-q"], cwd=workdir, check=True)  # dvc wants a scm
+        init = dvc(workdir, "init", "-q")
+        if init.returncode:
+            raise RuntimeError(f"dvc init failed: {init.stderr}")
+
+        t0 = time.perf_counter()
+        first = dvc(workdir, "repro")
+        result["repro_seconds"] = round(time.perf_counter() - t0, 1)
+        result["stages_run"] = first.stdout.count("Running stage")
+        if first.returncode:
+            tail = "\n".join((first.stdout + first.stderr).splitlines()[-40:])
+            raise RuntimeError(f"dvc repro failed:\n{tail}")
+
+        result["problems"] = check(workdir)
+        second = dvc(workdir, "repro")  # nothing changed -> nothing may run
+        if "Running stage" in second.stdout:
+            result["problems"].append("second `dvc repro` re-ran stages (not reproducible)")
+        status = dvc(workdir, "status")
+        if "up to date" not in status.stdout:
+            result["problems"].append(f"dvc status not clean: {status.stdout.strip()[:300]}")
+        result["passed"] = not result["problems"]
+    except Exception as exc:  # noqa: BLE001
+        result["problems"].append(str(exc))
+    finally:
+        result["seconds"] = round(time.perf_counter() - started, 1)
+        if not keep and result["passed"]:
+            shutil.rmtree(workdir, ignore_errors=True)
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--keep", action="store_true", help="keep the temporary folder")
+    args = parser.parse_args(argv)
+    result = run(keep=args.keep)
+    for p in result["problems"]:
+        print(f"  PROBLEM: {p}")
+    print(f"pipeline check {'PASSED' if result['passed'] else 'FAILED'}: "
+          f"{result.get('stages_run', 0)} stages in {result.get('repro_seconds', '?')}s, "
+          f"dataset {result.get('dataset')}"
+          + ("" if result["passed"] else f" (folder kept: {result['workdir']})"))  # fmt: skip
+    return 0 if result["passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

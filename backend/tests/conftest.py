@@ -46,7 +46,8 @@ def write_store(serving: Path) -> None:
             stars.append(int(r * 2))
         indptr.append(len(movies))
     np.savez(serving / "user_history.npz", user_ids=np.array(users), indptr=np.array(indptr),
-             movie_ids=np.array(movies, dtype=np.int32), ratings_x2=np.array(stars, np.uint8))  # fmt: skip
+             movie_ids=np.array(movies, dtype=np.int32),
+             ratings_x2=np.array(stars, np.uint8))  # fmt: skip
 
 
 class FakeModelServer:

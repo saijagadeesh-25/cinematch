@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# CineMatch pre-push hook: lint, tests, config checks and the Airflow DAG import must pass
+# before anything reaches GitHub. Installed by `make hooks` (git config core.hooksPath).
+# Emergency only: git push --no-verify
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)"
+PY="${CINEMATCH_PYTHON:-python}"
+if ! "$PY" -c "import cinematch, pytest, flake8" 2>/dev/null; then
+  echo "pre-push: '$PY' cannot import cinematch / pytest / flake8."
+  echo "          Run 'conda activate cinematch' (and 'make dev-deps' once), then push again."
+  exit 1
+fi
+echo "pre-push: running CI checks (lint, test, configs, dags) - takes a few minutes"
+if ! "$PY" scripts/ci/ci.py --fail-fast lint configs dags test; then
+  echo
+  echo "pre-push: CI FAILED - push blocked. Fix the problems above and push again."
+  exit 1
+fi

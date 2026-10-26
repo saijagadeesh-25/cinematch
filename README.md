@@ -199,6 +199,23 @@ docker compose up -d qdrant
 dvc repro search_index          # embeds (first run downloads the model) and indexes
 ```
 
+## Continuous integration (Phase 6)
+
+Local CI - nothing runs in the cloud. `make help` lists all commands.
+
+| Command | What it checks |
+|---|---|
+| `make lint` | flake8 over all Python code |
+| `make test` | all unit + integration tests (pipeline stages, retrain/canary logic, search, backend API, frontend client) |
+| `make configs` | params.yaml / dvc.yaml, Prometheus + Alertmanager configs and alert-rule unit tests (promtool/amtool in Docker), docker-compose.yml, Grafana JSON |
+| `make dags` | the Airflow DAG file imports cleanly in the `cinematch-airflow` env |
+| `make pipeline-check` | **every DVC stage end to end** on a tiny synthetic dataset in a throwaway folder (MLflow -> SQLite, Qdrant in memory, test embedder), then a second `dvc repro` that must do nothing |
+| `make ci` | all of the above -> `reports/ci/ci_report.json` |
+
+`make hooks` installs a **pre-push hook**: every `git push` first runs lint, configs, DAG import
+and tests (`--fail-fast`, ~3 min) and is blocked if anything fails (`git push --no-verify` skips it
+in an emergency).
+
 ## Data sources
 
 - MovieLens 25M - F. Maxwell Harper and Joseph A. Konstan. 2015. The MovieLens Datasets: History and Context. ACM TiiS 5(4).
