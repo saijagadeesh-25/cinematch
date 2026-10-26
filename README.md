@@ -201,20 +201,26 @@ dvc repro search_index          # embeds (first run downloads the model) and ind
 
 ## Continuous integration (Phase 6)
 
-Local CI - nothing runs in the cloud. `make help` lists all commands.
+Local CI - nothing runs in the cloud. `make help` lists all commands; `make dev-deps` installs
+pytest, flake8 and pytest-cov into the active env.
 
 | Command | What it checks |
 |---|---|
 | `make lint` | flake8 over all Python code |
-| `make test` | all unit + integration tests (pipeline stages, retrain/canary logic, search, backend API, frontend client) |
+| `make test` | 170 tests with line coverage (minimum 85%, `reports/ci/coverage.json`): pipeline stages, retrain triggers, the canary start / promote / rollback / crash-cleanup flows against a real MLflow registry, search, backend API incl. privacy rules, and **UI smoke tests** that render every Streamlit page signed in and out (Streamlit AppTest + a fake backend) |
 | `make configs` | params.yaml / dvc.yaml, Prometheus + Alertmanager configs and alert-rule unit tests (promtool/amtool in Docker), docker-compose.yml, Grafana JSON |
 | `make dags` | the Airflow DAG file imports cleanly in the `cinematch-airflow` env |
 | `make pipeline-check` | **every DVC stage end to end** on a tiny synthetic dataset in a throwaway folder (MLflow -> SQLite, Qdrant in memory, test embedder), then a second `dvc repro` that must do nothing |
 | `make ci` | all of the above -> `reports/ci/ci_report.json` |
 
 `make hooks` installs a **pre-push hook**: every `git push` first runs lint, configs, DAG import
-and tests (`--fail-fast`, ~3 min) and is blocked if anything fails (`git push --no-verify` skips it
-in an emergency).
+and tests (stopping at the first failure); if the pushed commits touch `dvc.yaml`, `params.yaml`,
+`src/`, `scripts/ci/` or `pyproject.toml` it also runs the full pipeline check. A failing check
+blocks the push (`git push --no-verify` skips it in an emergency).
+
+Known limits: the hook is local (nothing enforces it on GitHub - that would need cloud CI such as
+GitHub Actions); Docker images are not rebuilt by CI; the pipeline check uses stand-ins (test
+embedder, in-memory Qdrant, SQLite MLflow) instead of the real services.
 
 ## Data sources
 

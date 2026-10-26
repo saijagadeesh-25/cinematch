@@ -16,7 +16,7 @@ help:  ## list the commands
 
 # ------------------------------------------------------------------ CI
 dev-deps:  ## install the test / lint tools into the active env
-	$(PY) -m pip install -q pytest flake8
+	$(PY) -m pip install -q pytest flake8 "pytest-cov==7.1.0"
 
 hooks:  ## install the git pre-push hook (CI runs before every push)
 	git config core.hooksPath scripts/git-hooks
@@ -28,7 +28,7 @@ unhooks:  ## remove the git hook again
 lint:  ## flake8 over all Python code
 	$(CI) lint
 
-test:  ## all unit + integration tests
+test:  ## all unit + integration + UI tests, with coverage (reports/ci/coverage.json)
 	$(CI) test
 
 configs:  ## Prometheus/Alertmanager configs, alert rule tests, compose, dvc.yaml
@@ -40,7 +40,7 @@ dags:  ## Airflow DAGs import cleanly (uses the cinematch-airflow env)
 pipeline-check:  ## run ALL DVC stages on a tiny synthetic dataset (~3-5 min)
 	$(PY) scripts/ci/pipeline_check.py
 
-ci-fast:  ## what the pre-push hook runs: lint + test + configs + dags
+ci-fast:  ## lint + test + configs + dags (the hook adds pipeline-check when needed)
 	$(CI) lint test configs dags
 
 ci:  ## everything, including the full pipeline check -> reports/ci/ci_report.json

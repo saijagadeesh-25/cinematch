@@ -53,7 +53,10 @@ def merge(base: dict, extra: dict) -> dict:
 def dvc(workdir: Path, *args: str) -> subprocess.CompletedProcess:
     env = {**os.environ, "SPARK_LOCAL_IP": "127.0.0.1", "DVC_PAGER": "cat",
            "DVC_NO_ANALYTICS": "1", "MLFLOW_TRACKING_URI": f"sqlite:///{workdir}/mlflow.db",
-           "CINEMATCH_ROOT": str(workdir), "CINEMATCH_LOG_DIR": str(workdir / "logs")}  # fmt: skip
+           "CINEMATCH_ROOT": str(workdir), "CINEMATCH_LOG_DIR": str(workdir / "logs"),
+           # the stages must run this checkout's code, not another installed copy
+           "PYTHONPATH": os.pathsep.join(
+               p for p in (str(ROOT / "src"), os.environ.get("PYTHONPATH")) if p)}  # fmt: skip
     return subprocess.run([sys.executable, "-m", "dvc", *args], cwd=workdir, env=env,
                           capture_output=True, text=True)  # fmt: skip
 

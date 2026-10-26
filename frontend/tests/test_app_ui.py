@@ -1,0 +1,283 @@
+"""UI smoke tests: run the real Streamlit app (frontend/app.py) headlessly with AppTest.
+
+The backend is replaced by FakeBackend, which answers the same REST routes with the same
+JSON shapes as the FastAPI backend (and refuses unknown routes, so a frontend call to an
+endpoint that doesn't exist fails the test). Every page is rendered signed out and
+signed in; the sign-up / sign-in / expired-session / backend-down paths are exercised.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+FRONTEND = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(FRONTEND))
+import api_client  # noqa: E402
+from api_client import ApiError  # noqa: E402
+
+APP = str(FRONTEND / "app.py")
+PAGES = ["🎯 Recommendations", "🔎 Discover", "⭐ Rate movies", "📋 My ratings",
+         "🛠️ Pipeline console", "❓ Help"]  # fmt: skip
+MOVIES = [
+    {"movie_id": m, "title": t, "year": y, "genres": g, "overview": o,
+     "poster_url": "https://image.tmdb.org/t/p/w342/x.jpg" if m == 1 else None,
+     "n_ratings": 100 - m, "avg_rating": 4.0}
+    for m, t, y, g, o in [
+        (1, "Toy Story", 1995, ["Animation"], "Toys come alive."),
+        (2, "Heat", 1995, ["Crime"], "A heist goes wrong."),
+        (3, "Amelie", 2001, ["Romance"], None),
+    ]
+]  # fmt: skip
+STAGES = [{"stage": s, "status": "succeeded", "last_run": "2026-10-24T10:00:00+00:00",
+           "metrics": {"total_rows": 10, "total_rows_per_sec": 5.0,
+                       "tables": {"ratings": {"rows_per_sec": 5.0}}}}
+          for s in ("ingest", "validate", "train_eval", "embed_movies")]  # fmt: skip
+
+
+class FakeBackend:
+    """Stands in for Api._call; records (method, path, token) of every request."""
+
+    def __init__(self):
+        self.calls: list[tuple[str, str, str | None]] = []
+        self.users = {10000001: {"name": "Asha", "pin": "1357"}}
+        self.tokens: dict[str, int] = {}
+        self.ratings: dict[int, dict[int, float]] = {10000001: {}}
+        self.down = False
+        self.expire_tokens = False
+
+    def user(self, uid: int) -> dict:
+        n = len(self.ratings.get(uid, {}))
+        return {"user_id": uid, "name": self.users[uid]["name"], "kind": "app",
+                "n_ratings": n, "n_history": 0,
+                "created_at": "2026-10-24T10:00:00+00:00"}  # fmt: skip
+
+    def session(self, uid: int) -> dict:
+        token = f"tok-{uid}-{len(self.tokens)}"
+        self.tokens[token] = uid
+        return {"user": self.user(uid), "token": token,
+                "expires_at": "2026-11-24T10:00:00+00:00", "pin_was_set": False}  # fmt: skip
+
+    def __call__(self, api, method: str, path: str, **kw):  # noqa: C901 - a router
+        token = api.token
+        self.calls.append((method, path, token))
+        if self.down:
+            raise ApiError("The CineMatch service is not reachable. Is the backend running?")
+        body, params = kw.get("json") or {}, kw.get("params") or {}
+        owner = None if self.expire_tokens else self.tokens.get(token)
+        if path == "/health":
+            return {"status": "ok", "model_server": True, "canary_model_server": None,
+                    "mlflow": True, "search": True, "catalogue_movies": 3, "history_users": 2}
+        if path == "/movies/genres":
+            return ["Animation", "Crime", "Romance"]
+        if path in ("/movies/popular", "/movies/search"):
+            return {"items": MOVIES, "total": len(MOVIES)}
+        if path == "/movies/semantic-search" or re.fullmatch(r"/movies/\d+/similar", path):
+            return {"query": params.get("q", "x"), "model": "BAAI/bge-small-en-v1.5",
+                    "took_ms": 3.0, "items": [{**m, "score": 0.8} for m in MOVIES]}
+        if path == "/users" and method == "POST":
+            uid = max(self.users) + 1
+            self.users[uid] = {"name": body["name"], "pin": body["pin"]}
+            self.ratings[uid] = {}
+            return self.session(uid)
+        if path == "/auth/login":
+            u = self.users.get(body["user_id"])
+            if not u or u["pin"] != body["pin"]:
+                raise ApiError("wrong profile number or PIN", 401, "auth_required")
+            return self.session(body["user_id"])
+        if path == "/auth/logout":
+            self.tokens.pop(token, None)
+            return None
+        if path == "/auth/me":
+            if owner is None:
+                raise ApiError("session expired", 401, "auth_required")
+            return self.user(owner)
+        if path == "/users/examples":
+            return [42]
+        m = re.fullmatch(r"/users/(\d+)(/ratings|/recommendations)?(?:/(\d+))?", path)
+        if m:
+            uid, sub = int(m.group(1)), m.group(2)
+            if owner != uid:  # app profiles are private, exactly like the backend
+                raise ApiError("please sign in", 401, "auth_required")
+            if sub is None:
+                return self.user(uid)
+            if sub == "/ratings" and method == "GET":
+                return {"user_id": uid, "items": [
+                    {"movie_id": k, "rating": v, "title": "Toy Story", "rated_at": None}
+                    for k, v in self.ratings[uid].items()]}  # fmt: skip
+            if sub == "/ratings" and method == "PUT":
+                self.ratings[uid][body["movie_id"]] = body["rating"]
+                return {"movie_id": body["movie_id"], "rating": body["rating"]}
+            if sub == "/ratings" and method == "DELETE":
+                self.ratings[uid].pop(int(m.group(3)), None)
+                return None
+            return {"user_id": uid, "strategy": "popularity", "ratings_used": 0,
+                    "explanation": "Popular, highly rated movies.", "model_variant": "stable",
+                    "items": [{**mv, "rank": i + 1, "score": 1.0} for i, mv in enumerate(MOVIES)]}
+        if path == "/pipeline/stages":
+            return {"stages": STAGES, "validation_tables": {"ratings": {"rows": 10}},
+                    "gate_checks": {"loads": {"passed": True, "detail": "ok"}}}
+        if path in ("/pipeline/runs", "/pipeline/models"):
+            return {"available": False, "error": "mlflow down (test)"}
+        if path == "/pipeline/monitoring":
+            return {"available": False, "weeks": []}
+        if path == "/pipeline/alerts":
+            return {"available": True, "alerts": []}
+        if path == "/pipeline/retraining":
+            return {"available": False, "state": {}, "canary": {"active": False},
+                    "decisions": [], "canaries": []}
+        raise AssertionError(f"frontend called an unknown route: {method} {path}")
+
+
+@pytest.fixture()
+def backend(monkeypatch):
+    fake = FakeBackend()
+
+    def call(self, method, path, **kw):
+        return fake(self, method, path, **kw)
+
+    monkeypatch.setattr(api_client.Api, "_call", call)
+    return fake
+
+
+def app() -> AppTest:
+    at = AppTest.from_file(APP, default_timeout=30)
+    at.run()
+    return at
+
+
+def go(at: AppTest, page: str) -> AppTest:
+    at.sidebar.radio(key="nav").set_value(page).run()
+    return at
+
+
+def texts(at: AppTest) -> str:
+    parts = [e.value for e in (*at.markdown, *at.caption, *at.info, *at.warning, *at.success,
+                               *at.error, *at.subheader, *at.header)]  # fmt: skip
+    return "\n".join(str(p) for p in parts)
+
+
+def no_crash(at: AppTest) -> None:
+    assert not at.exception, [e.value for e in at.exception]
+
+
+def sidebar_input(at: AppTest, label: str):
+    return next(w for w in at.sidebar.text_input if w.label == label)
+
+
+# ------------------------------------------------------------------ signed out
+@pytest.mark.parametrize("page", PAGES)
+def test_every_page_renders_signed_out(backend, page):
+    at = go(app(), page)
+    no_crash(at)
+    assert not at.error, [e.value for e in at.error]
+
+
+def test_welcome_page_never_lists_other_profiles(backend):
+    at = app()
+    no_crash(at)
+    assert "Welcome to CineMatch" in texts(at)
+    assert "Asha" not in texts(at)  # an existing profile must not be visible
+    assert all("Asha" not in b.label for b in at.button)
+    # only public routes: no profile listing, no profile data (examples = MovieLens demo ids)
+    assert not [c for c in backend.calls if c[1].startswith("/users") and c[1] != "/users/examples"]
+
+
+# ------------------------------------------------------------------ sign up / sign in
+def test_sign_up_creates_profile_and_shows_profile_number(backend):
+    at = app()
+    sidebar_input(at, "Your name").set_value("Ravi")
+    sidebar_input(at, "Choose a PIN (4-12 digits)").set_value("2468")
+    sidebar_input(at, "Repeat PIN").set_value("2468")
+    next(b for b in at.sidebar.button if b.label == "Create profile").click().run()
+    no_crash(at)
+    assert at.session_state["user"]["name"] == "Ravi" and at.session_state["token"]
+    assert "Your profile number is **10000002**" in texts(at)
+    assert "Rate 5 more movies" in texts(at)  # onboarding for a new profile
+
+
+@pytest.mark.parametrize("pin, pin2, message", [
+    ("12", "12", "4 to 12 digits"), ("12ab", "12ab", "4 to 12 digits"),
+    ("2468", "2469", "don't match"),
+])  # fmt: skip
+def test_sign_up_validates_pin(backend, pin, pin2, message):
+    at = app()
+    sidebar_input(at, "Your name").set_value("Ravi")
+    sidebar_input(at, "Choose a PIN (4-12 digits)").set_value(pin)
+    sidebar_input(at, "Repeat PIN").set_value(pin2)
+    next(b for b in at.sidebar.button if b.label == "Create profile").click().run()
+    assert "user" not in at.session_state and message in texts(at)
+    assert len(backend.users) == 1  # nothing created
+
+
+def sign_in(at: AppTest, uid: int, pin: str) -> AppTest:
+    at.sidebar.number_input[0].set_value(uid)
+    sidebar_input(at, "PIN").set_value(pin)
+    next(b for b in at.sidebar.button if b.label == "Sign in").click().run()
+    return at
+
+
+def test_wrong_pin_is_refused_right_pin_signs_in(backend):
+    at = sign_in(app(), 10000001, "0000")
+    assert "user" not in at.session_state and "wrong profile number or PIN" in texts(at)
+    at = sign_in(at, 10000001, "1357")
+    no_crash(at)
+    assert at.session_state["user"]["name"] == "Asha"
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_every_page_renders_signed_in_and_sends_the_token(backend, page):
+    at = go(sign_in(app(), 10000001, "1357"), page)
+    no_crash(at)
+    assert not at.error, [e.value for e in at.error]
+    private = [c for c in backend.calls if c[1].startswith("/users/10000001")]
+    assert all(token for _, _, token in private), "private call without a session token"
+
+
+def test_rating_a_movie_updates_my_ratings(backend):
+    at = go(sign_in(app(), 10000001, "1357"), "⭐ Rate movies")
+    next(b for b in at.button if b.label == "Save rating").click().run()
+    no_crash(at)
+    assert backend.ratings[10000001] == {1: 4.0}
+    assert "you: 4★" in texts(at)
+
+
+def test_discover_search_and_more_like_this(backend):
+    at = go(app(), "🔎 Discover")
+    at.text_input(key="discover_q").set_value("a heist that goes wrong").run()
+    no_crash(at)
+    assert "80% match" in texts(at)
+    next(b for b in at.button if b.label == "More like this").click().run()
+    no_crash(at)
+    assert "Movies like Toy Story" in texts(at)
+    assert any(re.fullmatch(r"/movies/1/similar", c[1]) for c in backend.calls)
+
+
+def test_sign_out_forgets_the_profile(backend):
+    at = sign_in(app(), 10000001, "1357")
+    next(b for b in at.sidebar.button if b.label == "Sign out").click().run()
+    no_crash(at)
+    assert "user" not in at.session_state and "token" not in at.session_state
+    assert not backend.tokens  # session revoked on the backend too
+
+
+# ------------------------------------------------------------------ failures
+def test_expired_session_signs_out_with_a_message(backend):
+    at = sign_in(app(), 10000001, "1357")
+    backend.expire_tokens = True
+    at.run()
+    no_crash(at)
+    assert "user" not in at.session_state
+    assert "session has expired" in texts(at)
+
+
+def test_backend_down_gives_friendly_messages_not_crashes(backend):
+    backend.down = True
+    for page in PAGES:
+        at = go(app(), page)
+        no_crash(at)
+    assert "Backend offline" in "\n".join(str(e.value) for e in at.sidebar.error)

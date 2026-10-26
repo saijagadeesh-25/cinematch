@@ -3,10 +3,14 @@
     python scripts/ci/ci.py lint test configs dags     # what the pre-push hook runs
     python scripts/ci/ci.py all                        # + full DVC pipeline check
     --fail-fast                                        # stop at the first failing step
+    python scripts/ci/ci.py --pre-push                 # used by the git hook: reads the
+                                                       # pushed refs on stdin and adds the
+                                                       # pipeline check if pipeline files changed
 
 Steps
   lint      flake8 over all Python code
-  test      pytest: unit + integration tests (pipeline stages, backend API, frontend client)
+  test      pytest: unit + integration + UI smoke tests, with line coverage
+            (reports/ci/coverage.json; fails below [tool.coverage.report] fail_under)
   configs   Prometheus config + alert rules + rule unit tests, Alertmanager config,
             docker-compose.yml, dvc.yaml / params.yaml
   dags      the Airflow DAG file imports cleanly in the Airflow env (3 DAGs, no errors)
@@ -38,6 +42,13 @@ class Skip(Exception):
     pass
 
 
+def this_checkout_env() -> dict[str, str]:
+    """Subprocesses (`python -m cinematch...`) must run this checkout's src/, not whatever
+    copy of the package happens to be installed in the environment."""
+    old = os.environ.get("PYTHONPATH")
+    return {**os.environ, "PYTHONPATH": f"{ROOT / 'src'}{os.pathsep + old if old else ''}"}
+
+
 def docker_ok() -> bool:
     """docker CLI present *and* the daemon answering."""
     if not shutil.which("docker"):
@@ -67,9 +78,18 @@ def step_lint() -> str:
 
 
 def step_test() -> str:
-    out = sh([PY, "-m", "pytest", "-p", "no:warnings", "-o", "addopts=", "-q"], timeout=3600)
+    try:
+        import pytest_cov  # noqa: F401
+    except ImportError:
+        raise RuntimeError("pytest-cov is not installed: run `make dev-deps`") from None
+    cov_json = ROOT / "reports" / "ci" / "coverage.json"
+    cov_json.parent.mkdir(parents=True, exist_ok=True)
+    out = sh([PY, "-m", "pytest", "-p", "no:warnings", "-o", "addopts=", "-q", "--cov",
+              "--cov-report=term", f"--cov-report=json:{cov_json}"], timeout=3600,
+             env=this_checkout_env())  # fmt: skip
     summary = [line for line in out.splitlines() if re.search(r"\d+ passed", line)]
-    return summary[-1].strip("= ") if summary else "tests passed"
+    pct = json.loads(cov_json.read_text())["totals"]["percent_covered"]
+    return f"{summary[-1].strip('= ') if summary else 'tests passed'}; coverage {pct:.0f}%"
 
 
 def step_configs() -> str:
@@ -128,6 +148,33 @@ STEPS = {"lint": step_lint, "test": step_test, "configs": step_configs, "dags": 
          "pipeline": step_pipeline}  # fmt: skip
 
 
+# a push touching any of these runs the full DVC pipeline check as well
+PIPELINE_PATHS = ("dvc.yaml", "params.yaml", "src/", "scripts/ci/", "pyproject.toml")
+ZERO = "0" * 40
+
+
+def pushed_files(lines: list[str], repo: Path = ROOT) -> set[str] | None:
+    """Files changed by a push (git pre-push stdin: <local ref> <sha> <remote ref> <sha>).
+    None = can't tell (e.g. a brand-new branch) -> callers should assume everything."""
+    files: set[str] = set()
+    for line in lines:
+        parts = line.split()
+        if len(parts) != 4 or parts[1] == ZERO:  # malformed, or deleting a branch
+            continue
+        local, remote = parts[1], parts[3]
+        if remote == ZERO:
+            return None
+        try:
+            files |= set(sh(["git", "diff", "--name-only", remote, local], cwd=repo).split())
+        except RuntimeError:  # remote commit unknown locally
+            return None
+    return files
+
+
+def needs_pipeline(files: set[str] | None) -> bool:
+    return files is None or any(f == p or f.startswith(p) for f in files for p in PIPELINE_PATHS)
+
+
 def git_commit() -> str:
     try:
         return sh(["git", "rev-parse", "--short", "HEAD"])
@@ -137,7 +184,14 @@ def git_commit() -> str:
 
 def main(argv: list[str]) -> int:
     fail_fast = "--fail-fast" in argv
-    argv = [a for a in argv if a != "--fail-fast"]
+    if "--pre-push" in argv:
+        files = pushed_files(sys.stdin.read().splitlines())
+        argv = ["lint", "configs", "dags", "test"]
+        if needs_pipeline(files):
+            argv.append("pipeline")
+            print("pipeline files changed -> the full DVC pipeline check runs too", flush=True)
+        fail_fast = True
+    argv = [a for a in argv if a not in ("--fail-fast", "--pre-push")]
     names = list(STEPS) if argv in ([], ["all"]) else argv
     unknown = [n for n in names if n not in STEPS]
     if unknown:

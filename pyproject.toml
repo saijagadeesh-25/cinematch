@@ -17,5 +17,15 @@ target-version = ["py311"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "backend/tests", "frontend/tests"]
+pythonpath = ["src"]  # always test this checkout's code, never another installed copy
 addopts = "-q"
 filterwarnings = ["ignore::DeprecationWarning", "ignore::FutureWarning"]
+
+[tool.coverage.run]
+source = ["src/cinematch", "backend/app", "frontend"]
+omit = ["*/tests/*"]
+patch = ["subprocess"]  # also measure stages that tests run as `python -m ...`
+
+[tool.coverage.report]
+skip_empty = true
+fail_under = 85  # CI fails if test coverage drops below this (it was 88% when set)

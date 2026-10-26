@@ -11,7 +11,6 @@ from datetime import datetime
 
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 
 from api_client import Api, ApiError
 from ui import card_html, inject_css
@@ -86,9 +85,10 @@ def ratings_changed() -> None:
 
 
 def _cookie_script(value: str, max_age: int) -> None:
-    # tiny invisible component: Streamlit can read cookies (st.context) but not set them
-    components.html(f"<script>parent.document.cookie = '{COOKIE}={value}; path=/; "
-                    f"max-age={max_age}; SameSite=Strict';</script>", height=0)  # fmt: skip
+    # Streamlit can read cookies (st.context.cookies) but not set them: a tiny invisible
+    # same-origin iframe does it. `value` is only ever our own session token (or "").
+    st.iframe(f"<script>parent.document.cookie = '{COOKIE}={value}; path=/; "
+              f"max-age={max_age}; SameSite=Strict';</script>", height=1)  # fmt: skip
 
 
 def start_session(session: dict, remember: bool) -> None:
