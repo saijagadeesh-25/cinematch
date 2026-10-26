@@ -1,5 +1,6 @@
 # One image for both the MLflow tracking server and `mlflow models serve`.
-# Contains only what the pyfunc model needs at inference time (numpy, pandas) - no Spark.
+# Contains only what the pyfunc model needs at inference time (numpy, pandas, cryptography)
+# - no Spark. The decryption key is NOT in the image: compose mounts it as a secret.
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

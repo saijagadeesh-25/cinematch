@@ -8,7 +8,8 @@ export DVC_PAGER ?= cat
 
 .DEFAULT_GOAL := help
 .PHONY: help dev-deps hooks unhooks lint test configs dags pipeline-check ci ci-fast \
-        up down status repro replay
+        up down status repro replay keys keys-rotate keys-check need-keys \
+        backup backup-verify backup-list restore
 
 help:  ## list the commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -47,7 +48,7 @@ ci:  ## everything, including the full pipeline check -> reports/ci/ci_report.js
 	$(CI) all
 
 # ------------------------------------------------------------------ daily use
-up:  ## start all services (docker compose)
+up: need-keys  ## start all services (docker compose)
 	docker compose up -d
 
 down:  ## stop all services (data is kept)
@@ -62,3 +63,32 @@ repro:  ## run the DVC pipeline (only changed stages)
 
 replay:  ## replay the next week of traffic (monitoring)
 	$(PY) -m cinematch.monitoring.replay --next
+
+# ------------------------------------------------------------------ security (Phase 9)
+KEYRING ?= $(or $(CINEMATCH_KEYRING),secrets/keyring.json)
+
+keys:  ## create the encryption keyring secrets/keyring.json (once; no-op if it exists)
+	$(PY) -m cinematch.security.keys init
+
+keys-rotate:  ## new key for new files (old keys stay, so old models/backups still open)
+	$(PY) -m cinematch.security.keys rotate
+
+keys-check:  ## keyring loads, is private (600) and encrypts/decrypts correctly
+	$(PY) -m cinematch.security.keys check
+
+need-keys:
+	@test -f "$(KEYRING)" || { echo "no keyring at $(KEYRING) - run 'make keys' first" \
+	  "(or restore your saved copy of keyring.json there)"; exit 1; }
+
+backup:  ## encrypted backup of MLflow, app DB, monitoring state (+ verify, + prune)
+	$(PY) -m cinematch.security.backup create
+	$(PY) -m cinematch.security.backup prune
+
+backup-verify:  ## decrypt the newest backup end to end and check it against its manifest
+	$(PY) -m cinematch.security.backup verify latest
+
+backup-list:  ## list the backups
+	$(PY) -m cinematch.security.backup list
+
+restore:  ## restore the newest backup into restore/<name>/ (live data is not touched)
+	$(PY) -m cinematch.security.backup restore latest

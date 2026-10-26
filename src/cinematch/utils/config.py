@@ -31,6 +31,8 @@ PROJECT_ROOT = find_project_root()
 
 # what every model stage trains on: history + replayed weeks (DVC stage training_set)
 TRAINING_DATA = "data/processed/training_ratings.parquet"  # as recorded in dvc.lock
+# the trained ALS factors in models/, encrypted with the project keyring (Phase 9)
+FACTORS_FILE = "als_factors.npz.enc"
 
 
 def training_data_path(params: dict[str, Any]) -> Path:

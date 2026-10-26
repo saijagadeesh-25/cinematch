@@ -2,8 +2,9 @@
 
 Refits popularity + ALS (params from params.yaml) on ALL ratings before the replay
 cutoff - i.e. including the validation window - because that's the history the
-deployed model should know. Saves the factors to models/als_factors.npz, which
-Phase 4 wraps into a Spark-free MLflow model.
+deployed model should know. Saves the factors to models/als_factors.npz.enc -
+encrypted with the project keyring (Phase 9) - which Phase 4 wraps into a Spark-free
+MLflow model.
 
 Run:  python -m cinematch.train.train_final --params params.yaml
 """
@@ -20,6 +21,8 @@ from typing import Any
 import mlflow
 import numpy as np
 
+from cinematch.security.crypto import Keyring, KeyringError, save_npz
+
 from cinematch.train.als_model import (
     candidate_items,
     fit_als,
@@ -28,7 +31,7 @@ from cinematch.train.als_model import (
 )
 from cinematch.train.experiment import TRAIN_DATA, load_inputs, training_spark
 from cinematch.train.popularity import fit_popularity
-from cinematch.utils.config import load_params, resolve_path, write_json
+from cinematch.utils.config import FACTORS_FILE, load_params, resolve_path, write_json
 from cinematch.utils.logging_utils import get_logger
 from cinematch.utils.tracking import TrackingUnavailableError, setup_mlflow, standard_tags
 
@@ -43,6 +46,7 @@ def _eval_run_id(params: dict[str, Any]) -> str:
 
 
 def run(params: dict[str, Any]) -> dict[str, Any]:
+    keyring = Keyring.load()  # fail now, not after a long Spark fit
     setup_mlflow(params)
     fraction = float(params["train"].get("final_user_fraction", 1.0))
     spark = training_spark(params, "cinematch-train-final")
@@ -52,7 +56,7 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
 
     model_dir = resolve_path(params["paths"].get("model_dir", "models"))
     model_dir.mkdir(parents=True, exist_ok=True)
-    out = model_dir / "als_factors.npz"
+    out = model_dir / FACTORS_FILE
     system_metrics = importlib.util.find_spec("psutil") is not None
 
     with mlflow.start_run(run_name="train_final", log_system_metrics=system_metrics) as run:
@@ -76,8 +80,9 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
         if min_ratings > 0:
             factors = restrict_items(factors, candidate_items(pop.counts_by_item(), min_ratings))
 
-        np.savez_compressed(
+        save_npz(
             out,
+            keyring,
             user_ids=factors.users.ids,
             user_factors=factors.user_factors,
             item_ids=factors.items.ids,
@@ -103,7 +108,7 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
             "artifact_mb": round(size_mb, 2),
         }
         mlflow.log_metrics({k: float(v) for k, v in metrics.items()})
-        mlflow.log_artifact(str(out), artifact_path="factors")
+        mlflow.log_artifact(str(out), artifact_path="factors")  # encrypted copy
         metrics["mlflow_run_id"] = run.info.run_id
 
     ratings.unpersist()
@@ -127,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         run(load_params(args.params))
-    except TrackingUnavailableError as exc:
+    except (TrackingUnavailableError, KeyringError) as exc:
         log.error(str(exc))
         return 1
     except Exception:  # noqa: BLE001

@@ -10,17 +10,19 @@ import json
 from pathlib import Path
 from typing import Any
 
+import cryptography
 import mlflow
 import numpy as np
 import pandas as pd
 
+from cinematch.security.crypto import load_npz
 from cinematch.serve.pyfunc_model import SIGNATURE, CineMatchModel
 from cinematch.serve.recommender import RecommenderConfig
-from cinematch.utils.config import PROJECT_ROOT, resolve_path
+from cinematch.utils.config import FACTORS_FILE, PROJECT_ROOT, resolve_path
 
 
 def factors_path(params: dict[str, Any]) -> Path:
-    return resolve_path(params["paths"].get("model_dir", "models")) / "als_factors.npz"
+    return resolve_path(params["paths"].get("model_dir", "models")) / FACTORS_FILE
 
 
 def pyfunc_dir(params: dict[str, Any]) -> Path:
@@ -38,16 +40,17 @@ def build_config(params: dict[str, Any]) -> RecommenderConfig:
         min_fold_in_ratings=int(serve.get("min_fold_in_ratings", 1)),
         default_k=int(serve.get("default_k", 10)),
         max_k=int(serve.get("max_k", 100)),
+        require_encrypted=True,  # a plaintext factor file swapped in is refused
     )
 
 
 def check_factors_match_params(npz_path: Path, config: RecommenderConfig) -> None:
     """The factor file records the settings it was trained with; they must match params.yaml.
 
-    Catches e.g. a stale models/als_factors.npz paired with edited params - the fold-in
+    Catches e.g. a stale factor file paired with edited params - the fold-in
     maths would silently use the wrong alpha/regularisation otherwise.
     """
-    data = np.load(npz_path)
+    data = load_npz(npz_path, allow_plaintext=False)
     missing = {"implicit_prefs", "reg_param", "min_item_ratings"} - set(data.files)
     if missing:
         raise ValueError(f"factor file has no record of {sorted(missing)} - rerun train_final")
@@ -69,7 +72,7 @@ def check_factors_match_params(npz_path: Path, config: RecommenderConfig) -> Non
 
 def input_example(npz_path: Path) -> pd.DataFrame:
     """Three requests covering the three strategies (known user, fold-in, popularity)."""
-    data = np.load(npz_path)
+    data = load_npz(npz_path, allow_plaintext=False)
     known_user = int(data["user_ids"][0])
     some_movies = [int(m) for m in data["pop_item_ids"][:3]]
     ratings = {str(m): r for m, r in zip(some_movies, (5.0, 4.5, 2.0))}
@@ -87,6 +90,7 @@ def pip_requirements() -> list[str]:
         f"mlflow=={mlflow.__version__}",
         f"numpy=={np.__version__}",
         f"pandas=={pd.__version__}",
+        f"cryptography=={cryptography.__version__}",  # decrypts the factors
     ]
 
 

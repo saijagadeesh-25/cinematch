@@ -1,6 +1,7 @@
 """Spark-free recommender used at serving time.
 
-Loads the factors saved by train_final (models/als_factors.npz) and answers three
+Loads the factors saved by train_final (models/als_factors.npz.enc, decrypted with the
+project keyring - models from before Phase 9 are plain .npz) and answers three
 kinds of request with plain NumPy:
 
   als         - known user: score every candidate movie with the user's ALS vector
@@ -9,7 +10,8 @@ kinds of request with plain NumPy:
                 user step, so no retraining is needed
   popularity  - nobody we know and no usable ratings: Bayesian-average popularity
 
-Only numpy is imported here on purpose - this module ships inside the MLflow model.
+Only numpy (+ cryptography, for the keyring) is imported here on purpose - this module
+ships inside the MLflow model.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from typing import Any, Iterable, Mapping
 
 import numpy as np
 
+from cinematch.security.crypto import DecryptionError, KeyringError, load_npz
 from cinematch.train.scoring import IdIndex, topk_excluding_seen
 
 log = logging.getLogger("cinematch.recommender")
@@ -45,6 +48,7 @@ class RecommenderConfig:
     min_fold_in_ratings: int = 1
     default_k: int = 10
     max_k: int = 100
+    require_encrypted: bool = False  # True for every model trained since Phase 9
     model_version_info: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -69,7 +73,9 @@ class Recommender:
     def __init__(self, factors_path: str | Path, config: RecommenderConfig):
         self.config = config
         try:
-            data = np.load(factors_path)
+            data = load_npz(factors_path, allow_plaintext=not config.require_encrypted)
+        except (KeyringError, DecryptionError) as exc:
+            raise ModelArtifactError(f"cannot decrypt factor file {factors_path}: {exc}") from exc
         except (OSError, ValueError) as exc:
             raise ModelArtifactError(f"cannot read factor file {factors_path}: {exc}") from exc
         required = {"user_ids", "user_factors", "item_ids", "item_factors", "pop_item_ids",

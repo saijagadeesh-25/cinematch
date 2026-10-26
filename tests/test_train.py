@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 from pyspark.sql import functions as F
 
+from cinematch.security.crypto import is_encrypted, load_npz
 from cinematch.train import train_eval, train_final
 from cinematch.train.popularity import fit_popularity
 from cinematch.train.split import sample_users, temporal_split
@@ -132,7 +133,9 @@ def test_train_eval_logs_run_and_beats_popularity(spark, train_params):
 
 def test_train_final_saves_factors(spark, train_params):
     metrics = train_final.run(train_params)
-    data = np.load(f"{train_params['paths']['model_dir']}/als_factors.npz")
+    path = Path(train_params["paths"]["model_dir"]) / "als_factors.npz.enc"
+    assert is_encrypted(path.read_bytes())  # never written in plaintext
+    data = load_npz(path, allow_plaintext=False)
 
     assert data["item_factors"].shape == (60, 8)
     assert data["user_factors"].shape[0] == metrics["factor_users"] == 120

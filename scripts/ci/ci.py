@@ -13,7 +13,7 @@ Steps
             (reports/ci/coverage.json; fails below [tool.coverage.report] fail_under)
   configs   Prometheus config + alert rules + rule unit tests, Alertmanager config,
             docker-compose.yml, dvc.yaml / params.yaml
-  dags      the Airflow DAG file imports cleanly in the Airflow env (3 DAGs, no errors)
+  dags      the Airflow DAG file imports cleanly in the Airflow env (4 DAGs, no errors)
   pipeline  `dvc repro` of all stages on a tiny synthetic dataset (scripts/ci/pipeline_check.py)
 A step whose tool is missing (no Docker, no Airflow env) is reported as "skipped".
 """
@@ -38,6 +38,9 @@ AIRFLOW_PY = os.environ.get(
 )
 
 
+EXPECTED_DAGS = 4  # weekly, alert_watch, retrain, backup
+
+
 class Skip(Exception):
     pass
 
@@ -47,6 +50,17 @@ def this_checkout_env() -> dict[str, str]:
     copy of the package happens to be installed in the environment."""
     old = os.environ.get("PYTHONPATH")
     return {**os.environ, "PYTHONPATH": f"{ROOT / 'src'}{os.pathsep + old if old else ''}"}
+
+
+# DVC hashes every file in a directory dependency, so Python's bytecode caches would make
+# stages look changed whenever Python happens to write a .pyc - .dvcignore must exclude them
+DVCIGNORE_REQUIRED = ("__pycache__/", "*.pyc")
+
+
+def dvcignore_missing(root: Path = ROOT) -> list[str]:
+    path = root / ".dvcignore"
+    lines = {ln.strip() for ln in path.read_text().splitlines()} if path.exists() else set()
+    return [p for p in DVCIGNORE_REQUIRED if p not in lines]
 
 
 def docker_ok() -> bool:
@@ -100,6 +114,10 @@ def step_configs() -> str:
     stages = yaml.safe_load((ROOT / "dvc.yaml").read_text())["stages"]
     if (ROOT / ".dvc").is_dir():  # `dvc dag` validates the stage graph (no cycles, deps ok)
         sh([PY, "-m", "dvc", "dag"], env={**os.environ, "DVC_PAGER": "cat"})
+        missing = dvcignore_missing()
+        if missing:
+            raise RuntimeError(f".dvcignore lacks {missing} - Python caches would make DVC "
+                               "stages look changed; add those lines")  # fmt: skip
     done.append(f"dvc.yaml ok ({len(stages)} stages)")
     json.loads((ROOT / "monitoring/grafana/dashboards/cinematch.json").read_text())
     done.append("dashboard JSON ok")
@@ -127,8 +145,8 @@ def step_dags() -> str:
             "assert not b.import_errors, b.import_errors; print(sorted(b.dag_ids))")  # fmt: skip
     out = sh([AIRFLOW_PY, "-c", code], env={**os.environ, "AIRFLOW__CORE__LOAD_EXAMPLES": "False"})
     dags = out.splitlines()[-1]
-    if dags.count("cinematch_") != 3:
-        raise RuntimeError(f"expected 3 cinematch DAGs, got {dags}")
+    if dags.count("cinematch_") != EXPECTED_DAGS:
+        raise RuntimeError(f"expected {EXPECTED_DAGS} cinematch DAGs, got {dags}")
     return f"DAGs import cleanly: {dags}"
 
 

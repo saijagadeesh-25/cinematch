@@ -1,6 +1,6 @@
 """Stage 6 - export_model.
 
-Wraps models/als_factors.npz into a self-contained, Spark-free MLflow pyfunc model
+Wraps models/als_factors.npz.enc (encrypted) into a self-contained, Spark-free MLflow pyfunc model
 at models/cinematch_pyfunc (MLmodel + factors + config + our code + requirements).
 
 Run:  python -m cinematch.serve.export --params params.yaml

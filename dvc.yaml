@@ -83,6 +83,7 @@ stages:
     deps:
       - src/cinematch/train
       - src/cinematch/utils
+      - src/cinematch/security
       - data/processed/training_ratings.parquet
       - reports/train_eval_metrics.json   # final fit only after evaluation ran
     params:
@@ -90,7 +91,7 @@ stages:
       - popularity
       - train.final_user_fraction
     outs:
-      - models/als_factors.npz
+      - models/als_factors.npz.enc     # encrypted (Phase 9)
     metrics:
       - reports/train_final_metrics.json:
           cache: false
@@ -100,7 +101,8 @@ stages:
     deps:
       - src/cinematch/serve
       - src/cinematch/train/scoring.py
-      - models/als_factors.npz
+      - src/cinematch/security
+      - models/als_factors.npz.enc
     params:
       - als
       - serve

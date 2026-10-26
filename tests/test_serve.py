@@ -159,6 +159,7 @@ def test_export_gate_register_end_to_end(spark, train_params, tmp_path):  # noqa
     report = json.loads((tmp_path / "reports" / "gate_report.json").read_text())
     assert proc.returncode == 0, proc.stderr[-2000:]
     assert report["passed"] and all(c["passed"] for c in report["checks"].values())
+    assert report["checks"]["artifacts_encrypted"]["passed"]
 
     out = register.run(train_params)
     assert out["version"] == "1" and out["champion_version"] == "1"

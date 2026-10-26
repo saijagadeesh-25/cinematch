@@ -7,6 +7,8 @@
     cinematch_retrain      add replayed weeks to the training data -> dvc repro (train,
                            sanity gate, register challenger) -> canary at 10 % -> one week
                            of mixed traffic -> evaluate -> promote or roll back
+    cinematch_backup       nightly: keyring check -> encrypted backup (verified) -> prune
+                           old backups (Phase 9)
 
 Airflow only orchestrates. Every task runs a command of the project in the `cinematch`
 conda env (CINEMATCH_PYTHON), inside the repo (CINEMATCH_REPO); the logic lives in
@@ -192,3 +194,22 @@ with DAG(
         >> [promote, rollback]
         >> cleanup.as_teardown(setups=prepare)
     )
+
+# ---------------------------------------------------------------- encrypted backup
+BACKUP = f"{PY} -m cinematch.security.backup"
+with DAG(
+    dag_id="cinematch_backup",
+    description="Daily encrypted backup of MLflow, the app database and monitoring state",
+    schedule="17 2 * * *",  # every night at 02:17 (off the hour on purpose)
+    start_date=START,
+    catchup=False,
+    max_active_runs=1,
+    default_args={**DEFAULTS, "retries": 1, "retry_delay": timedelta(minutes=10)},
+    tags=["cinematch", "security"],
+    doc_md=__doc__,
+):
+    keys_ok = cm("keys_check", f"{PY} -m cinematch.security.keys check")
+    create = cm("backup_create", f"{BACKUP} create",  # verifies the new archive too
+                execution_timeout=timedelta(hours=1))  # fmt: skip
+    prune = cm("backup_prune", f"{BACKUP} prune")
+    keys_ok >> create >> prune

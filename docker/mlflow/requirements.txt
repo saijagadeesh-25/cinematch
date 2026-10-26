@@ -1,3 +1,4 @@
 mlflow==3.17.2
 numpy
 pandas==2.3.3
+cryptography==50.0.1   # decrypts the model factors (Phase 9); same as the cinematch env

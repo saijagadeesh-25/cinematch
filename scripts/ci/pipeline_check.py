@@ -26,6 +26,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(ROOT / "src"))  # this checkout's code (the keyring helper)
 from tiny_dataset import make  # noqa: E402
 
 # small, fast settings; everything else comes from the real params.yaml
@@ -52,6 +53,8 @@ def merge(base: dict, extra: dict) -> dict:
 
 def dvc(workdir: Path, *args: str) -> subprocess.CompletedProcess:
     env = {**os.environ, "SPARK_LOCAL_IP": "127.0.0.1", "DVC_PAGER": "cat",
+           # a throwaway keyring: the check never touches the real secrets/keyring.json
+           "CINEMATCH_KEYRING": str(workdir / "secrets" / "keyring.json"),
            "DVC_NO_ANALYTICS": "1", "MLFLOW_TRACKING_URI": f"sqlite:///{workdir}/mlflow.db",
            "CINEMATCH_ROOT": str(workdir), "CINEMATCH_LOG_DIR": str(workdir / "logs"),
            # the stages must run this checkout's code, not another installed copy
@@ -71,6 +74,7 @@ def check(workdir: Path) -> list[str]:
         "training_set_metrics.json": lambda m: m["training_ratings"] > 0,
         "train_eval_metrics.json": lambda m: m.get("als_warm_ndcg_at_10", 0) > 0,
         "gate_metrics.json": lambda m: m.get("passed") is True,
+        "gate_report.json": lambda m: m["checks"]["artifacts_encrypted"]["passed"] is True,
         "register.json": lambda m: str(m.get("version")) == "1",
         "serving_store_metrics.json": lambda m: m["users"] > 0,
         "embed_metrics.json": lambda m: m.get("passed") is True,
@@ -83,6 +87,7 @@ def check(workdir: Path) -> list[str]:
         except (OSError, ValueError, KeyError) as exc:
             problems.append(f"{name}: {exc}")
     for out in ("data/processed/training_ratings.parquet", "models/cinematch_pyfunc",
+                "models/als_factors.npz.enc",
                 "data/serving/user_history.npz", "data/search/movie_vectors.npz"):  # fmt: skip
         if not (workdir / out).exists():
             problems.append(f"missing output {out}")
@@ -100,9 +105,14 @@ def run(keep: bool = False, workdir: Path | None = None) -> dict:
         params = merge(yaml.safe_load((ROOT / "params.yaml").read_text()), OVERRIDES)
         (workdir / "params.yaml").write_text(yaml.safe_dump(params, sort_keys=False))
         subprocess.run(["git", "init", "-q"], cwd=workdir, check=True)  # dvc wants a scm
+        from cinematch.security.crypto import Keyring
+
+        Keyring.create(workdir / "secrets" / "keyring.json")
         init = dvc(workdir, "init", "-q")
         if init.returncode:
             raise RuntimeError(f"dvc init failed: {init.stderr}")
+        with open(workdir / ".dvcignore", "a") as fh:  # same rules as the repo (ci.py)
+            fh.write("\n__pycache__/\n*.pyc\n")
 
         t0 = time.perf_counter()
         first = dvc(workdir, "repro")

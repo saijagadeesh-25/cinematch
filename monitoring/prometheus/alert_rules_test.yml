@@ -118,3 +118,21 @@ tests:
             exp_annotations:
               summary: "Semantic movie search is unavailable"
               description: "Qdrant is down, the 'movies' alias is missing or the index was built with another embedding model. Recommendations are not affected."
+
+  - name: backup older than 36 hours fires, a fresh one does not
+    interval: 1m
+    input_series:
+      # last successful backup at t=0 (the gauge holds that unix time); no newer one follows
+      - series: 'cinematch_backup_last_success_timestamp_seconds{job="cinematch_backup"}'
+        values: '0x2400'
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: BackupStale
+        exp_alerts: []
+      - eval_time: 37h
+        alertname: BackupStale
+        exp_alerts:
+          - exp_labels: {severity: warning, component: backup, job: cinematch_backup}
+            exp_annotations:
+              summary: "No verified encrypted backup for more than 36 hours"
+              description: "The daily cinematch_backup DAG has not produced a verified backup. Check the DAG run and `make backup`."

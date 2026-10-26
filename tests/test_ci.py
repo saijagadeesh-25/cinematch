@@ -70,3 +70,11 @@ def test_pre_push_runs_pipeline_check_only_for_pipeline_changes(tmp_path):
     assert ci.needs_pipeline(None)
     # deleting a remote branch pushes nothing
     assert ci.pushed_files([line(new=ci.ZERO, old=base)], tmp_path) == set()
+
+
+def test_dvcignore_must_exclude_python_caches(tmp_path):
+    assert ci.dvcignore_missing(tmp_path) == ["__pycache__/", "*.pyc"]
+    (tmp_path / ".dvcignore").write_text("# dvc\n__pycache__/\n")
+    assert ci.dvcignore_missing(tmp_path) == ["*.pyc"]
+    (tmp_path / ".dvcignore").write_text("__pycache__/\n*.pyc\n")
+    assert ci.dvcignore_missing(tmp_path) == []

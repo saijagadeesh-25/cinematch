@@ -84,6 +84,14 @@ groups:
         annotations:
           summary: "No successful weekly replay for more than 3 days"
 
+      - alert: BackupStale
+        expr: time() - cinematch_backup_last_success_timestamp_seconds > 36 * 3600
+        for: 10m
+        labels: {severity: warning, component: backup}
+        annotations:
+          summary: "No verified encrypted backup for more than 36 hours"
+          description: "The daily cinematch_backup DAG has not produced a verified backup. Check the DAG run and `make backup`."
+
   - name: host
     rules:
       - alert: HostMemoryHigh

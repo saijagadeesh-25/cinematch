@@ -11,6 +11,7 @@ conda activate cinematch
 pip install -e .
 export SPARK_LOCAL_IP=127.0.0.1
 dvc pull            # raw data from the local DVC remote
+make keys           # encryption keyring (Phase 9) - needed by training and the model servers
 ```
 
 ## Data pipeline (Phase 1)
@@ -134,9 +135,9 @@ distributions, share of new users / movies), measure **online hit-rate@10** by a
 backend for each active user's top-10 and checking the movies they then rated >= 4, then push
 everything to Prometheus and `monitoring_state/replay_history.jsonl` (shown in the pipeline console).
 
-**Alerts** (12 rules, unit-tested with `promtool test rules`): BackendDown, ModelServerDown,
+**Alerts** (13 rules, unit-tested with `promtool test rules`): BackendDown, ModelServerDown,
 HighErrorRate, SlowRecommendations, ModelErrors, SearchUnavailable, ReplayBatchRejected, DataDriftDetected,
-OnlineHitRateLow, ReplayNotRunning, HostMemoryHigh, HostDiskAlmostFull.
+OnlineHitRateLow, ReplayNotRunning, BackupStale, HostMemoryHigh, HostDiskAlmostFull.
 Alerts labelled `action=retrain` trigger retraining (Phase 8b).
 
 ```bash
@@ -207,7 +208,7 @@ pytest, flake8 and pytest-cov into the active env.
 | Command | What it checks |
 |---|---|
 | `make lint` | flake8 over all Python code |
-| `make test` | 170 tests with line coverage (minimum 85%, `reports/ci/coverage.json`): pipeline stages, retrain triggers, the canary start / promote / rollback / crash-cleanup flows against a real MLflow registry, search, backend API incl. privacy rules, and **UI smoke tests** that render every Streamlit page signed in and out (Streamlit AppTest + a fake backend) |
+| `make test` | 194 tests with line coverage (minimum 85%, `reports/ci/coverage.json`): pipeline stages, retrain triggers, the canary start / promote / rollback / crash-cleanup flows against a real MLflow registry, encryption + tamper detection + backup/restore, search, backend API incl. privacy rules, and **UI smoke tests** that render every Streamlit page signed in and out (Streamlit AppTest + a fake backend) |
 | `make configs` | params.yaml / dvc.yaml, Prometheus + Alertmanager configs and alert-rule unit tests (promtool/amtool in Docker), docker-compose.yml, Grafana JSON |
 | `make dags` | the Airflow DAG file imports cleanly in the `cinematch-airflow` env |
 | `make pipeline-check` | **every DVC stage end to end** on a tiny synthetic dataset in a throwaway folder (MLflow -> SQLite, Qdrant in memory, test embedder), then a second `dvc repro` that must do nothing |
@@ -221,6 +222,55 @@ blocks the push (`git push --no-verify` skips it in an emergency).
 Known limits: the hook is local (nothing enforces it on GitHub - that would need cloud CI such as
 GitHub Actions); Docker images are not rebuilt by CI; the pipeline check uses stand-ins (test
 embedder, in-memory Qdrant, SQLite MLflow) instead of the real services.
+
+## Security: encrypted models & backups (Phase 9)
+
+**What is protected and how**
+
+| Asset | Protection |
+|---|---|
+| Trained model factors (`models/als_factors.npz.enc`, the copy inside every registered MLflow model, the DVC cache) | AES-256-GCM, written encrypted by `train_final` - there is never a plaintext copy on disk |
+| Backups of MLflow (runs, registry, models), the app database, monitoring state, `params.yaml`, `dvc.lock` | AES-256-GCM in authenticated 1 MiB chunks, streamed - no plaintext archive on disk |
+| User PINs (Phase 7b) | PBKDF2-SHA256 hashes, session tokens stored as SHA-256 |
+| The key itself | `secrets/keyring.json`, mode 600, in `.gitignore`; Docker gets it as a compose **secret** (`/run/secrets/cinematch_keyring`) and only the two model servers receive it - it is never in an image, in git, in a backup or in a log |
+
+GCM also authenticates: a factor file that was modified (or swapped for another file) is
+refused at load time instead of serving wrong recommendations. Every encrypted file records
+the id of its key, and the purpose ("model-factors" / "backup") is authenticated too, so a
+backup can't be passed off as a model. Models trained after Phase 9 refuse a plaintext
+factor file (no downgrade); models v1/v2 from before Phase 9 are plaintext and still load.
+
+```bash
+make keys            # once: create secrets/keyring.json  -> copy it somewhere safe (USB / password manager)
+make keys-check      # loads, permissions 600, encrypt/decrypt + tamper test
+make keys-rotate     # new key for new files; old keys stay so older models/backups still open
+make backup          # encrypted backup -> backups/, verified, old ones pruned (keep 7)
+make backup-verify   # decrypt the newest backup end to end, compare with its manifest
+make restore         # newest backup -> restore/<name>/ (live data untouched)
+python -m cinematch.security.backup restore latest --in-place   # replace live state
+```
+
+After `make keys-rotate`, running containers still see the old keyring file until they are
+recreated (the canary is always started fresh and the champion is recreated on promote, so
+the retrain flow handles this; otherwise `docker compose up -d --force-recreate model-server`).
+
+The sanity gate has an extra check, `artifacts_encrypted`: the packaged factors must be
+ciphertext and a tampered copy must be rejected. Airflow DAG `cinematch_backup` runs nightly
+(keyring check -> backup + verify -> prune) and pushes
+`cinematch_backup_last_success_timestamp_seconds`; alert **BackupStale** fires when no verified
+backup succeeded for 36 h. Live SQLite databases are copied with SQLite's online-backup API, so
+backups are consistent while the services run. An in-place restore refuses to run while MLflow
+or the backend are up, decrypts everything to a staging folder first, and keeps the replaced
+state as `<path>.pre-restore-<time>`.
+
+Limits (honest): the key sits on the same laptop as the data, so encryption protects copies
+(backups, a pushed DVC remote, a stolen artifact folder) rather than a fully compromised
+machine; keep the keyring copy off the laptop and point `security.backup_dir` at an external
+disk. Training data (MovieLens, public) is versioned by DVC and not encrypted; the Qdrant index
+is rebuilt from data rather than backed up. Models v1/v2 were trained before Phase 9, so
+their factors stay plaintext in the MLflow store and the DVC cache (kept for rollback and
+reproducibility). Losing the keyring means encrypted models and
+backups can't be opened - retrain and take a new backup.
 
 ## Data sources
 

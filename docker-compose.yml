@@ -52,6 +52,8 @@ services:
     environment:
       MLFLOW_TRACKING_URI: http://mlflow:5000
       MODEL_ALIAS: ${MODEL_ALIAS:-champion}
+      CINEMATCH_KEYRING: /run/secrets/cinematch_keyring   # decrypts the model factors
+    secrets: [cinematch_keyring]
     command: >
       sh -c 'exec mlflow models serve
       -m "models:/cinematch-recommender@$${MODEL_ALIAS}"
@@ -75,6 +77,8 @@ services:
         condition: service_healthy
     environment:
       MLFLOW_TRACKING_URI: http://mlflow:5000
+      CINEMATCH_KEYRING: /run/secrets/cinematch_keyring
+    secrets: [cinematch_keyring]
     command: >
       mlflow models serve -m "models:/cinematch-recommender@challenger"
       --env-manager local --host 0.0.0.0 --port 5001
@@ -225,6 +229,13 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     restart: unless-stopped
+
+# Phase 9: the keyring that decrypts model artifacts. Only the two model servers get it
+# (read-only, at /run/secrets/cinematch_keyring); it never goes into an image or into git.
+# Create it once with `make keys`.
+secrets:
+  cinematch_keyring:
+    file: ./secrets/keyring.json
 
 volumes:
   qdrant_data:

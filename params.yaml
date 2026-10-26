@@ -116,6 +116,16 @@ search:                         # semantic movie search (Phase 5)
   alias: movies                 # the backend reads only this alias (blue/green re-index)
   keep_collections: 2           # live + previous (for rollback)
 
+security:                       # Phase 9 - keyring: secrets/keyring.json (or $CINEMATCH_KEYRING)
+  backup_dir: backups           # encrypted backups (point this at an external disk if you have one)
+  backup_sources:               # project-relative; training data is versioned by DVC instead
+    - mlflow_store              # runs, model registry, model artifacts
+    - data/app                  # app database: profiles, ratings, PIN hashes
+    - monitoring_state
+    - params.yaml
+    - dvc.lock
+  keep_backups: 7               # `backup prune` keeps this many newest
+
 mlflow:
   tracking_uri: http://127.0.0.1:5000
   experiment: cinematch-recsys

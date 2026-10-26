@@ -18,5 +18,12 @@ mlflow_store/
 data/app/
 monitoring_state/
 reports/ci/
+# Phase 9: keys and encrypted backups never go into git
+/models/*.npz
+secrets/
+backups/
+restore/
+.restore-*/
+*.pre-restore-*
 .coverage
 .coverage.*

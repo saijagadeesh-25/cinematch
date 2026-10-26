@@ -101,6 +101,32 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
         )
 
     check("loads_without_spark", loads_without_spark)
+
+    def artifacts_encrypted():
+        # the packaged factors must be ciphertext, and a modified copy must be refused
+        from cinematch.security.crypto import (
+            PURPOSE_FACTORS,
+            DecryptionError,
+            decrypt,
+            is_encrypted,
+        )
+
+        found = sorted(model_path.rglob("als_factors*"))
+        if not found:
+            return False, "no factor file inside the packaged model"
+        plain = [f.name for f in found if not is_encrypted(f.read_bytes())]
+        if plain:
+            return False, f"unencrypted factor files in the model: {plain}"
+        blob = bytearray(found[0].read_bytes())
+        blob[len(blob) // 2] ^= 0x01
+        try:
+            decrypt(bytes(blob), PURPOSE_FACTORS)
+            return False, "a modified factor file was accepted"
+        except DecryptionError:
+            pass
+        return True, f"{len(found)} factor file(s) AES-256-GCM encrypted; tampered copy refused"
+
+    check("artifacts_encrypted", artifacts_encrypted)
     if "model" not in state:
         return _finish(params, results)
     model, rec = state["model"], state["rec"]

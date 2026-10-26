@@ -20,8 +20,8 @@ stages:
       nfiles: 2
     - path: src/cinematch/utils
       hash: md5
-      md5: 7dc710574a242d3cf3af658c88996cce.dir
-      size: 7891
+      md5: 7a45d4f9f8675a59f5ae30b1c2d041fc.dir
+      size: 8011
       nfiles: 4
     params:
       params.yaml:
@@ -60,8 +60,8 @@ stages:
       nfiles: 54
     - path: src/cinematch/utils
       hash: md5
-      md5: 7dc710574a242d3cf3af658c88996cce.dir
-      size: 7891
+      md5: 7a45d4f9f8675a59f5ae30b1c2d041fc.dir
+      size: 8011
       nfiles: 4
     - path: src/cinematch/validate
       hash: md5
@@ -103,8 +103,8 @@ stages:
       nfiles: 2
     - path: src/cinematch/utils
       hash: md5
-      md5: 7dc710574a242d3cf3af658c88996cce.dir
-      size: 7891
+      md5: 7a45d4f9f8675a59f5ae30b1c2d041fc.dir
+      size: 8011
       nfiles: 4
     params:
       params.yaml:
