@@ -22,7 +22,14 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from app import pipeline
 from app.catalog import Catalog, UserHistory
 from app.config import Settings, get_settings
-from app.errors import AppError, BadRequestError, NotFoundError
+from app.errors import (
+    AppError,
+    AuthRequiredError,
+    BadRequestError,
+    ForbiddenError,
+    NotFoundError,
+    TooManyAttemptsError,
+)
 from app.metrics import (
     ALERTS_RECEIVED,
     APP_USERS,
@@ -30,6 +37,7 @@ from app.metrics import (
     CATALOGUE_SIZE,
     HTTP_LATENCY,
     HTTP_REQUESTS,
+    LOGINS,
     MODEL_SERVER_UP,
     RATINGS_SUBMITTED,
     REGISTRY,
@@ -40,6 +48,7 @@ from app.schemas import (
     AlertmanagerWebhook,
     ErrorResponse,
     HealthResponse,
+    LoginRequest,
     Movie,
     MovieList,
     Rating,
@@ -48,6 +57,7 @@ from app.schemas import (
     RecommendationResponse,
     SearchHit,
     SemanticSearchResponse,
+    Session,
     StatelessRecommendationRequest,
     User,
     UserCreate,
@@ -61,7 +71,7 @@ logging.basicConfig(
     level=logging.INFO, format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s"
 )
 log = logging.getLogger("cinematch.backend")
-ERRORS = {code: {"model": ErrorResponse} for code in (400, 404, 422, 503)}
+ERRORS = {code: {"model": ErrorResponse} for code in (400, 401, 403, 404, 422, 429, 503)}
 
 
 def create_app(
@@ -256,30 +266,24 @@ def create_app(
         return SemanticSearchResponse(query=movie.title, items=_hits(request, hits[:limit]),
                                       model=engine.model_name, took_ms=round(took, 1))  # fmt: skip
 
-    # ------------------------------------------------------------ users and ratings
-    @app.post("/users", response_model=User, status_code=201, tags=["users"], responses=ERRORS)
-    def create_user(request: Request, body: UserCreate):
-        row = svc(request).store.create_user(body.name)
-        APP_USERS.inc()
-        return User(user_id=row["user_id"], name=row["name"], kind="app", n_ratings=0,
-                    created_at=row["created_at"])  # fmt: skip
+    # ------------------------------------------------------------ profiles and sign-in
+    def bearer(request: Request) -> str | None:
+        header = request.headers.get("Authorization", "")
+        return header[7:].strip() or None if header.lower().startswith("bearer ") else None
 
-    @app.get("/users", response_model=list[User], tags=["users"])
-    def list_users(request: Request, limit: int = Query(200, ge=1, le=1000)):
-        """Profiles created in the app (newest first) - for the "Existing profile" picker."""
-        return [
-            User(user_id=r["user_id"], name=r["name"], kind="app", n_ratings=r["n_ratings"],
-                 created_at=r["created_at"])
-            for r in svc(request).store.list_users(limit)
-        ]  # fmt: skip
+    def authorize(request: Request, user_id: int) -> None:
+        """App profiles are private: only a session of that profile may read or change it.
+        MovieLens users are public demo personas from the dataset."""
+        if not AppStore.is_app_user(user_id):
+            return
+        token = bearer(request)
+        owner = svc(request).store.session_user(token) if token else None
+        if owner is None:
+            raise AuthRequiredError("please sign in with your profile number and PIN")
+        if owner != user_id:
+            raise ForbiddenError("this profile belongs to someone else")
 
-    @app.get("/users/examples", response_model=list[int], tags=["users"])
-    def example_users(request: Request):
-        """A few real MovieLens user ids to try in the UI."""
-        return svc(request).history.sample_users(5)
-
-    @app.get("/users/{user_id}", response_model=User, tags=["users"], responses=ERRORS)
-    def get_user(request: Request, user_id: int):
+    def user_record(request: Request, user_id: int) -> User:
         s = svc(request)
         s.require_user(user_id)
         n_new = len(s.store.ratings(user_id))
@@ -291,9 +295,63 @@ def create_app(
         return User(user_id=user_id, name=f"MovieLens user {user_id}", kind="movielens",
                     n_ratings=n_new, n_history=n_hist)  # fmt: skip
 
+    def new_session(request: Request, user_id: int, pin_was_set: bool = False) -> Session:
+        token, expires = svc(request).store.create_session(user_id)
+        return Session(user=user_record(request, user_id), token=token, expires_at=expires,
+                       pin_was_set=pin_was_set)  # fmt: skip
+
+    @app.post("/users", response_model=Session, status_code=201, tags=["users"],
+              responses=ERRORS)  # fmt: skip
+    def create_user(request: Request, body: UserCreate):
+        """Create a profile protected by a PIN; returns a signed-in session."""
+        row = svc(request).store.create_user(body.name, body.pin)
+        APP_USERS.inc()
+        LOGINS.labels("signup").inc()
+        return new_session(request, row["user_id"])
+
+    @app.post("/auth/login", response_model=Session, tags=["users"], responses=ERRORS)
+    def login(request: Request, body: LoginRequest):
+        """Sign in with profile number + PIN. 5 wrong PINs lock the profile for 5 minutes."""
+        if not AppStore.is_app_user(body.user_id):
+            raise AuthRequiredError("wrong profile number or PIN")
+        outcome = svc(request).store.check_pin(body.user_id, body.pin)
+        LOGINS.labels(outcome).inc()
+        if outcome == "locked":
+            raise TooManyAttemptsError("too many wrong PINs - try again in 5 minutes")
+        if outcome in ("unknown", "wrong"):
+            raise AuthRequiredError("wrong profile number or PIN")  # same message: no hints
+        return new_session(request, body.user_id, pin_was_set=outcome == "pin_set")
+
+    @app.post("/auth/logout", status_code=204, tags=["users"])
+    def logout(request: Request):
+        token = bearer(request)
+        if token:
+            svc(request).store.delete_session(token)
+        return Response(status_code=204)
+
+    @app.get("/auth/me", response_model=User, tags=["users"], responses=ERRORS)
+    def me(request: Request):
+        """The profile behind the session token (used to restore a remembered sign-in)."""
+        token = bearer(request)
+        owner = svc(request).store.session_user(token) if token else None
+        if owner is None:
+            raise AuthRequiredError("session expired - please sign in again")
+        return user_record(request, owner)
+
+    @app.get("/users/examples", response_model=list[int], tags=["users"])
+    def example_users(request: Request):
+        """A few real MovieLens user ids to try in the UI."""
+        return svc(request).history.sample_users(5)
+
+    @app.get("/users/{user_id}", response_model=User, tags=["users"], responses=ERRORS)
+    def get_user(request: Request, user_id: int):
+        authorize(request, user_id)
+        return user_record(request, user_id)
+
     @app.get("/users/{user_id}/ratings", response_model=RatingList, tags=["users"],
              responses=ERRORS)  # fmt: skip
     def list_ratings(request: Request, user_id: int):
+        authorize(request, user_id)
         s = svc(request)
         s.require_user(user_id)
         rows = s.store.ratings(user_id)
@@ -307,6 +365,7 @@ def create_app(
 
     @app.put("/users/{user_id}/ratings", response_model=Rating, tags=["users"], responses=ERRORS)
     def rate(request: Request, user_id: int, body: RatingIn):
+        authorize(request, user_id)
         s = svc(request)
         s.require_user(user_id)
         movie = s.catalog.get(body.movie_id)
@@ -319,6 +378,7 @@ def create_app(
     @app.delete("/users/{user_id}/ratings/{movie_id}", status_code=204, tags=["users"],
                 responses=ERRORS)  # fmt: skip
     def unrate(request: Request, user_id: int, movie_id: int):
+        authorize(request, user_id)
         s = svc(request)
         s.require_user(user_id)
         if not s.store.delete_rating(user_id, movie_id):
@@ -329,6 +389,7 @@ def create_app(
     @app.get("/users/{user_id}/recommendations", response_model=RecommendationResponse,
              tags=["recommendations"], responses=ERRORS)  # fmt: skip
     def recommend_for_user(request: Request, user_id: int, k: int = Query(10, ge=1, le=50)):
+        authorize(request, user_id)
         return svc(request).for_user(user_id, min(k, settings.max_k))
 
     @app.post("/recommendations", response_model=RecommendationResponse,

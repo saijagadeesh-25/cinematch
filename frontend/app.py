@@ -11,8 +11,10 @@ from datetime import datetime
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 from api_client import Api, ApiError
+from ui import card_html, inject_css
 
 MLFLOW_UI = os.environ.get("PUBLIC_MLFLOW_URL", "http://localhost:5000")
 API_DOCS = os.environ.get("PUBLIC_API_URL", "http://localhost:8000") + "/docs"
@@ -23,7 +25,10 @@ AIRFLOW_UI = os.environ.get("PUBLIC_AIRFLOW_URL", "http://localhost:8080")
 STARS = [x / 2 for x in range(1, 11)]  # 0.5 .. 5.0
 
 st.set_page_config(page_title="CineMatch", page_icon="🎬", layout="wide")
+inject_css()
 api = Api()
+COOKIE = "cm_session"  # remembers the signed-in profile on this browser (30 days)
+NAV_DISCOVER, NAV_RATE = "🔎 Discover", "⭐ Rate movies"
 
 
 # ------------------------------------------------------------------ helpers
@@ -32,6 +37,10 @@ def safe(fn, *args, **kwargs):
     try:
         return fn(*args, **kwargs)
     except ApiError as exc:
+        if exc.status == 401 and st.session_state.get("token"):
+            sign_out(call_backend=False)
+            st.warning("Your session has expired - please sign in again.")
+            return None
         st.error(exc.message)
         return None
 
@@ -58,45 +67,117 @@ def refresh_user() -> None:
             st.session_state["user"] = fresh
 
 
-def rate_widget(movie: dict, key_prefix: str) -> None:
+def my_ratings() -> dict[int, float]:
+    """The signed-in user's ratings in this app, fetched once and reused across reruns."""
+    user = current_user()
+    if not user:
+        return {}
+    cached = st.session_state.get("_ratings")
+    if cached is None or cached[0] != user["user_id"]:
+        data = safe(api.ratings, user["user_id"]) or {"items": []}
+        cached = (user["user_id"], {r["movie_id"]: r["rating"] for r in data["items"]})
+        st.session_state["_ratings"] = cached
+    return cached[1]
+
+
+def ratings_changed() -> None:
+    st.session_state.pop("_ratings", None)
+    refresh_user()
+
+
+def _cookie_script(value: str, max_age: int) -> None:
+    # tiny invisible component: Streamlit can read cookies (st.context) but not set them
+    components.html(f"<script>parent.document.cookie = '{COOKIE}={value}; path=/; "
+                    f"max-age={max_age}; SameSite=Strict';</script>", height=0)  # fmt: skip
+
+
+def start_session(session: dict, remember: bool) -> None:
+    """After sign-up / sign-in: keep the token for this tab (and the browser if asked)."""
+    st.session_state.update(user=session["user"], token=session["token"])
+    st.session_state.pop("_ratings", None)
+    st.session_state.pop("_signed_out", None)
+    if remember:
+        st.session_state["_cookie"] = (session["token"], 30 * 86400)
+
+
+def sign_out(call_backend: bool = True) -> None:
+    if call_backend and st.session_state.get("token"):
+        try:
+            api.logout()
+        except ApiError:
+            pass
+    for key in ("user", "token", "_ratings"):
+        st.session_state.pop(key, None)
+    api.token = None
+    st.session_state["_signed_out"] = True  # don't restore from the old cookie in this tab
+    st.session_state["_cookie"] = ("", 0)  # delete it in the browser
+
+
+def restore_session() -> None:
+    """Every run: use this tab's token, or the one remembered in the browser cookie."""
+    pending = st.session_state.pop("_cookie", None)
+    if pending is not None:
+        _cookie_script(*pending)
+    if st.session_state.get("token"):
+        api.token = st.session_state["token"]
+        return
+    if st.session_state.get("user") or st.session_state.get("_signed_out"):
+        return  # a public MovieLens persona, or signed out on purpose
+    token = st.context.cookies.get(COOKIE)
+    if not token:
+        return
+    api.token = token
+    try:
+        user = api.me()
+    except ApiError:  # expired or revoked
+        api.token = None
+        st.session_state["_signed_out"] = True
+        _cookie_script("", 0)
+        return
+    st.session_state.update(user=user, token=token)
+
+
+def go_to(page: str, **state) -> None:
+    """Button callback: switch page (runs before the sidebar radio is drawn)."""
+    st.session_state.update(state)
+    st.session_state["nav"] = page
+
+
+def rate_popover(movie: dict, key: str, current: float | None) -> None:
     user = current_user()
     if not user:
         return
-    cols = st.columns([3, 1])
-    rating = cols[0].select_slider("Your rating", STARS, value=4.0, format_func=star_label,
-                                   key=f"{key_prefix}-slider-{movie['movie_id']}",
-                                   label_visibility="collapsed")  # fmt: skip
-    if cols[1].button("Save", key=f"{key_prefix}-save-{movie['movie_id']}"):
-        if safe(api.rate, user["user_id"], movie["movie_id"], rating):
-            st.toast(f"Saved {star_label(rating)} for {movie['title']}")
-            refresh_user()
-
-
-def movie_card(movie: dict, key_prefix: str, show_rank: bool = False,
-               similar_button: bool = False) -> None:  # fmt: skip
-    with st.container(border=True):
-        left, right = st.columns([1, 3])
-        if movie.get("poster_url"):
-            left.image(movie["poster_url"], width="stretch")
-        else:
-            left.markdown("### 🎞️")
-        title = f"{movie['title']} ({movie['year']})" if movie.get("year") else movie["title"]
-        prefix = f"#{movie['rank']} · " if show_rank else ""
-        match = f"  ·  {movie['score']:.0%} match" if "score" in movie and not show_rank else ""
-        right.markdown(f"**{prefix}{title}**{match}")
-        meta = list(movie.get("genres", [])[:4])
-        if movie.get("avg_rating"):
-            meta.append(f"avg {movie['avg_rating']:.1f}★ from {movie['n_ratings']:,} ratings")
-        right.caption(" · ".join(meta))
-        if movie.get("overview"):
-            text = movie["overview"]
-            right.write(text if len(text) < 240 else text[:240].rsplit(" ", 1)[0] + "…")
-        with right:
-            rate_widget(movie, key_prefix)
-            if similar_button and st.button("More like this", key=f"{key_prefix}-sim-"
-                                            f"{movie['movie_id']}"):  # fmt: skip
-                st.session_state["similar_to"] = movie
+    with st.popover(f"★ {current:g} · change" if current else "☆ Rate"):
+        rating = st.select_slider("Your rating", STARS, value=current or 4.0,
+                                  format_func=star_label, key=f"{key}-stars")  # fmt: skip
+        if st.button("Save rating", type="primary", key=f"{key}-save"):
+            if safe(api.rate, user["user_id"], movie["movie_id"], rating):
+                st.toast(f"Saved {star_label(rating)} for {movie['title']}")
+                ratings_changed()
                 st.rerun()
+
+
+def movie_card(movie: dict, key_prefix: str, rank: int | None = None,
+               score: float | None = None, similar: bool = True) -> None:  # fmt: skip
+    key = f"{key_prefix}-{movie['movie_id']}"
+    mine = my_ratings().get(movie["movie_id"])
+    with st.container(border=True):
+        st.markdown(card_html(movie, rank, score, mine), unsafe_allow_html=True)
+        left, right, _ = st.columns([1, 1, 1])
+        with left:
+            rate_popover(movie, key, mine)
+        if similar:
+            right.button("More like this", key=f"{key}-sim", on_click=go_to,
+                         args=(NAV_DISCOVER,), kwargs={"similar_to": movie})  # fmt: skip
+
+
+def movie_grid(movies: list[dict], key_prefix: str, ranked: bool = False,
+               scored: bool = False, similar: bool = True) -> None:  # fmt: skip
+    cols = st.columns(2)
+    for i, movie in enumerate(movies):
+        with cols[i % 2]:
+            movie_card(movie, key_prefix, movie.get("rank") if ranked else None,
+                       movie.get("score") if scored else None, similar)  # fmt: skip
 
 
 # ------------------------------------------------------------------ sidebar: profile
@@ -119,35 +200,53 @@ def sidebar() -> None:
         st.sidebar.markdown(f"**Signed in as:** {user['name']}")
         rated = user["n_ratings"] + user.get("n_history", 0)
         st.sidebar.caption(f"Profile #{user['user_id']} · {rated} rated movies")
-        if st.sidebar.button("Switch profile"):
-            st.session_state.pop("user")
+        if st.sidebar.button("Sign out" if st.session_state.get("token") else "Switch profile"):
+            sign_out()
             st.rerun()
         return
 
     st.sidebar.markdown("### Start here")
-    new_tab, existing_tab, ml_tab = st.sidebar.tabs(["New", "Existing", "MovieLens"])
-    with existing_tab:
-        profiles = (safe(api.list_users) or []) if health else []
-        if not profiles:
-            st.caption("No saved profiles yet - create one in the *New* tab.")
-        else:
-            with st.form("existing-profile"):
-                labels = {f"{p['name']} · #{p['user_id']} · {p['n_ratings']} ratings": p
-                          for p in profiles}  # fmt: skip
-                choice = st.selectbox("Your profile", list(labels))
-                if st.form_submit_button("Continue", type="primary"):
-                    st.session_state["user"] = labels[choice]
-                    st.rerun()
+    new_tab, signin_tab, ml_tab = st.sidebar.tabs(["New", "Sign in", "MovieLens"])
+    with signin_tab:
+        with st.form("sign-in"):
+            uid = st.number_input("Profile number", min_value=10_000_000, step=1,
+                                  value=None, placeholder="e.g. 10000001")  # fmt: skip
+            pin = st.text_input("PIN", type="password", max_chars=12)
+            remember = st.checkbox("Remember me on this device", value=True)
+            if st.form_submit_button("Sign in", type="primary"):
+                if not uid or not pin:
+                    st.warning("Enter your profile number and PIN.")
+                else:
+                    session = safe(api.login, int(uid), pin.strip())
+                    if session:
+                        start_session(session, remember)
+                        if session["pin_was_set"]:
+                            st.session_state["_notice"] = "PIN saved for your profile."
+                        st.rerun()
+        st.caption("Forgot your profile number? It was shown when you created the profile.")
     with new_tab:
         with st.form("new-profile"):
             name = st.text_input("Your name", max_chars=60, placeholder="e.g. Sai")
+            pin = st.text_input("Choose a PIN (4-12 digits)", type="password", max_chars=12)
+            pin2 = st.text_input("Repeat PIN", type="password", max_chars=12)
+            remember = st.checkbox("Remember me on this device", value=True, key="remember-new")
             if st.form_submit_button("Create profile", type="primary"):
+                pin, pin2 = pin.strip(), pin2.strip()
                 if not name.strip():
                     st.warning("Please type a name first.")
+                elif not (pin.isdigit() and 4 <= len(pin) <= 12):
+                    st.warning("The PIN must be 4 to 12 digits.")
+                elif pin != pin2:
+                    st.warning("The two PINs don't match.")
                 else:
-                    created = safe(api.create_user, name.strip())
-                    if created:
-                        st.session_state["user"] = created
+                    session = safe(api.create_user, name.strip(), pin)
+                    if session:
+                        start_session(session, remember)
+                        st.session_state["_notice"] = (
+                            f"Profile created. Your profile number is "
+                            f"**{session['user']['user_id']}** - you need it with your PIN "
+                            "to sign in on another device."
+                        )
                         st.rerun()
     with ml_tab:
         examples = (safe(api.example_users) or []) if health else []
@@ -157,37 +256,66 @@ def sidebar() -> None:
             if examples:
                 st.caption("Try: " + ", ".join(str(e) for e in examples))
             if st.form_submit_button("Load user"):
-                found = safe(api.user, int(uid))
-                if found:
-                    st.session_state["user"] = found
-                    st.rerun()
+                if int(uid) >= 10_000_000:
+                    st.warning("That's an app profile - use the *Sign in* tab.")
+                else:
+                    found = safe(api.user, int(uid))
+                    if found:
+                        st.session_state["user"] = found
+                        st.session_state.pop("_ratings", None)
+                        st.rerun()
 
 
 # ------------------------------------------------------------------ pages
 def page_recommendations() -> None:
-    st.header("Recommended for you")
     user = current_user()
     if not user:
-        st.info("👈 Create a profile (or load a MovieLens user) in the sidebar to get started.")
+        st.header("Welcome to CineMatch 🎬")
+        st.markdown(
+            '<div class="cm-hero"><b>Movie picks that learn your taste.</b><br>'
+            "Create a profile in the sidebar, rate a few movies you know, and the "
+            "recommendations update straight away.</div>",
+            unsafe_allow_html=True,
+        )
+        c = st.columns(3)
+        c[0].markdown("**1 · Profile**  \nNew here? Create a profile with a PIN in the sidebar "
+                      "(*New*). Been here before? Use *Sign in* with your profile number and "
+                      "PIN.")  # fmt: skip
+        c[1].markdown("**2 · Rate**  \nRate 5 movies you have seen on *Rate movies* - search "
+                      "by title or genre.")  # fmt: skip
+        c[2].markdown("**3 · Enjoy**  \nCome back here for your picks, or describe a movie "
+                      "in your own words on *Discover*.")  # fmt: skip
+        st.button("Try Discover without a profile →", on_click=go_to, args=(NAV_DISCOVER,))
         return
-    k = st.slider("How many movies?", 5, 20, 10)
-    recs = safe(api.recommendations, user["user_id"], k)
+
+    st.header("Recommended for you")
+    rated = len(my_ratings())
+    if user.get("kind") == "app" and rated < 5:
+        with st.container(border=True):
+            st.markdown(f"**Rate {5 - rated} more movie{'s' if 5 - rated != 1 else ''} to "
+                        "unlock personalised picks**")  # fmt: skip
+            st.progress(rated / 5, text=f"{rated} of 5 rated")
+            st.button("Rate movies →", type="primary", on_click=go_to, args=(NAV_RATE,))
+
+    c1, c2, _ = st.columns([1, 1, 4])
+    k = c1.selectbox("Show", [10, 20, 30], key="rec_k", label_visibility="collapsed",
+                     format_func=lambda n: f"{n} movies")  # fmt: skip
+    if c2.button("↻ Refresh"):
+        st.rerun()
+    with st.spinner("Finding movies for you…"):
+        recs = safe(api.recommendations, user["user_id"], k)
     if not recs:
         return
     icon = {"als": "🎯", "fold_in": "✨", "popularity": "🔥"}[recs["strategy"]]
     st.info(f"{icon} {recs['explanation']}")
-    if recs["strategy"] == "popularity":
-        st.caption("Tip: open **Rate movies** and rate 3–5 films you know.")
-    cols = st.columns(2)
-    for i, movie in enumerate(recs["items"]):
-        with cols[i % 2]:
-            movie_card(movie, "rec", show_rank=True)
+    movie_grid(recs["items"], "rec", ranked=True)
 
 
 def page_rate() -> None:
     st.header("Rate movies")
     if not current_user():
-        st.info("👈 Create or load a profile first, then rate movies you have seen.")
+        st.info("👈 Create or load a profile in the sidebar first, then rate movies you have "
+                "seen.")  # fmt: skip
     c1, c2 = st.columns([3, 1])
     query = c1.text_input("Search by title", placeholder="e.g. matrix, toy story, godfather")
     genres = safe(api.genres) or []
@@ -196,17 +324,14 @@ def page_rate() -> None:
         result = safe(api.search, query, None if genre == "Any" else genre, 20)
         if result is None:
             return
-        st.caption(f"{result['total']:,} matches – showing the {len(result['items'])} most rated")
+        st.caption(f"{result['total']:,} matches · showing the {len(result['items'])} most rated")
         items = result["items"]
         if not items:
             st.warning("No movies found. Check the spelling or try a shorter word.")
     else:
         st.subheader("Popular movies to start with")
         items = (safe(api.popular, 12) or {"items": []})["items"]
-    cols = st.columns(2)
-    for i, movie in enumerate(items):
-        with cols[i % 2]:
-            movie_card(movie, "rate")
+    movie_grid(items, "rate")
 
 
 EXAMPLE_QUERIES = [
@@ -242,14 +367,16 @@ def page_discover() -> None:
     similar_to = st.session_state.get("similar_to")
     if similar_to:
         st.subheader(f"Movies like {similar_to['title']}")
-        if st.button("← Back to search results"):
+        if st.button("← Back to search"):
             st.session_state.pop("similar_to")
             st.rerun()
-        result = safe(api.similar, similar_to["movie_id"], limit)
+        with st.spinner("Looking for similar plots…"):
+            result = safe(api.similar, similar_to["movie_id"], limit)
     elif len(query.strip()) >= 2:
         year_from, year_to = (None, None) if years == (1900, 2025) else years
-        result = safe(api.semantic_search, query.strip(),
-                      None if genre == "Any" else genre, year_from, year_to, limit)  # fmt: skip
+        with st.spinner("Searching…"):
+            result = safe(api.semantic_search, query.strip(),
+                          None if genre == "Any" else genre, year_from, year_to, limit)  # fmt: skip
     else:
         st.info("Type a description above or pick one of the examples.")
         return
@@ -260,10 +387,7 @@ def page_discover() -> None:
         return
     st.caption(f"{len(result['items'])} results in {result['took_ms']:.0f} ms · "
                f"model {result['model']}")  # fmt: skip
-    cols = st.columns(2)
-    for i, movie in enumerate(result["items"]):
-        with cols[i % 2]:
-            movie_card(movie, "disc", similar_button=True)
+    movie_grid(result["items"], "disc", scored=True)
 
 
 def page_my_ratings() -> None:
@@ -287,7 +411,7 @@ def page_my_ratings() -> None:
         c2.write(star_label(r["rating"]))
         if c3.button("Remove", key=f"del-{r['movie_id']}"):
             safe(api.unrate, user["user_id"], r["movie_id"])
-            refresh_user()
+            ratings_changed()
             st.rerun()
 
 
@@ -342,13 +466,27 @@ def page_pipeline() -> None:
     if st.button("Refresh"):
         st.rerun()
 
+    tab_pipe, tab_mon, tab_retrain, tab_models = st.tabs(
+        ["Pipeline", "Live monitoring", "Retraining & canary", "Models & runs"])  # fmt: skip
+    with tab_pipe:
+        pipeline_tab()
+    with tab_mon:
+        monitoring_section()
+    with tab_retrain:
+        retraining_section()
+    with tab_models:
+        models_tab()
+
+
+def pipeline_tab() -> None:
     health = safe(api.health)
     if health:
-        c = st.columns(4)
+        c = st.columns(5)
         c[0].metric("Model server", "up" if health["model_server"] else "DOWN")
         c[1].metric("MLflow", "up" if health["mlflow"] else "DOWN")
         c[2].metric("Movies in catalogue", f"{health['catalogue_movies']:,}")
         c[3].metric("Users with history", f"{health['history_users']:,}")
+        c[4].metric("Semantic search", "up" if health.get("search") else "DOWN")
 
     data = safe(api.pipeline_stages)
     if data:
@@ -363,7 +501,8 @@ def page_pipeline() -> None:
             }
             for s in data["stages"]
         ]
-        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
+                     height=36 * (len(rows) + 1) + 4)  # all stages, no inner scrolling
         failed = [r["stage"] for r in rows if r["status"] == "failed"]
         if failed:
             st.error(
@@ -373,7 +512,8 @@ def page_pipeline() -> None:
         ingest = next((s["metrics"] for s in data["stages"] if s["stage"] == "ingest"), None)
         if ingest and ingest.get("tables"):
             st.subheader("Ingestion throughput (rows/second)")
-            st.bar_chart(pd.Series({t: v["rows_per_sec"] for t, v in ingest["tables"].items()}))
+            speeds = pd.Series({t: v["rows_per_sec"] for t, v in ingest["tables"].items()})
+            st.bar_chart(speeds.rename("rows/s"), horizontal=True, height=220)
 
         with st.expander("Data validation (Great Expectations)"):
             st.dataframe(pd.DataFrame(data["validation_tables"]).T, width="stretch")
@@ -382,9 +522,8 @@ def page_pipeline() -> None:
                     for n, c in data["gate_checks"].items()]  # fmt: skip
             st.dataframe(pd.DataFrame(gate), hide_index=True, width="stretch")
 
-    monitoring_section()
-    retraining_section()
 
+def models_tab() -> None:
     st.subheader("Model registry")
     models = safe(api.pipeline_models)
     if models and models["available"]:
@@ -410,7 +549,6 @@ def page_pipeline() -> None:
 
 
 def monitoring_section() -> None:
-    st.subheader("Live monitoring")
     alerts = safe(api.pipeline_alerts)
     if alerts and alerts["available"]:
         if alerts["alerts"]:
@@ -473,7 +611,6 @@ def monitoring_section() -> None:
 
 
 def retraining_section() -> None:
-    st.subheader("Automated retraining & canary rollouts")
     data = safe(api.pipeline_retraining, 20)
     if not data:
         return
@@ -536,28 +673,35 @@ def retraining_section() -> None:
 def page_help() -> None:
     st.header("How to use CineMatch")
     st.markdown("""
-**1. Pick a profile (sidebar).**
-*New* – type your name. *Existing* – pick a profile you created before.
-*MovieLens* – load one of the example users
-from the dataset to see recommendations for someone with a long history.
+**1 · Pick a profile (sidebar).**
+*New* - type your name and choose a 4-12 digit PIN. Note the **profile number** you get.
+*Sign in* - profile number + PIN; tick "Remember me" and this browser keeps you signed in
+for 30 days. Your profile and ratings are private: nobody else can see or change them.
+*MovieLens* - load a public demo user from the dataset to see recommendations for
+someone with a long rating history.
 
-**2. Rate a few movies** (*Rate movies* page). Search by title or pick a genre,
-move the slider to your rating (½ to 5 stars) and press **Save**. Five ratings are
-plenty to start; every new rating updates your recommendations immediately.
+**2 · Rate a few movies** (*Rate movies*). Search by title or pick a genre, press
+**☆ Rate** on a movie, choose ½ to 5 stars and **Save rating**. Five ratings are enough
+to start; every new rating updates your recommendations immediately.
 
-**3. Get recommendations** (*Recommendations* page). The note at the top tells you
-why you got these movies:
-- 🔥 *Popular* – we don't know your taste yet
-- ✨ *Personalised from the movies you rated* – based on your ratings in this app
-- 🎯 *Personalised from your full rating history* – MovieLens users
+**3 · Get recommendations** (*Recommendations*). The note at the top says why you got
+these movies:
+- 🔥 *Popular* - we don't know your taste yet
+- ✨ *Personalised from the movies you rated* - based on your ratings in this app
+- 🎯 *Personalised from your full rating history* - MovieLens users
 
-Movies you've already rated are never recommended again.
+Movies you have already rated are never recommended again.
 
-**4. Fix mistakes** (*My ratings*). Remove any rating you didn't mean.
+**4 · Discover** (*Discover*). Describe what you're in the mood for in your own words
+("a heist that goes wrong") and filter by genre or years. **More like this** on any
+movie shows films with a similar plot. No profile needed.
+
+**5 · Fix mistakes** (*My ratings*). Remove any rating you didn't mean. Use **Sign out**
+in the sidebar on a shared computer.
 
 **Something wrong?** A red message means a service is not reachable; the sidebar shows
-whether everything is running. The *Pipeline console* shows the state of the data and
-training pipeline for operators.
+whether everything is running. The *Pipeline console* is for operators: pipeline
+stages, live monitoring, retraining and the model registry.
         """)
 
 
@@ -570,6 +714,9 @@ PAGES = {
     "❓ Help": page_help,
 }
 
+restore_session()
 sidebar()
-choice = st.sidebar.radio("Go to", list(PAGES), label_visibility="collapsed")
+if notice := st.session_state.pop("_notice", None):
+    st.success(notice, icon="✅")
+choice = st.sidebar.radio("Go to", list(PAGES), key="nav", label_visibility="collapsed")
 PAGES[choice]()

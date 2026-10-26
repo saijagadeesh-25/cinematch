@@ -3,23 +3,40 @@
 App profiles get ids from 10_000_000 upwards so they can never clash with MovieLens
 userIds. MovieLens users can also rate in the app; those ratings are stored here and
 merged with their training history when recommending.
+
+Sign-in: every app profile has a PIN, stored only as a salted PBKDF2-SHA256 hash.
+Signing in creates a session token (random, 256 bit); only its SHA-256 is stored, so a
+copy of the database can't be used to sign in. 5 wrong PINs lock a profile for 5 min.
 """
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import secrets
 import sqlite3
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 APP_USER_ID_START = 10_000_000
+PBKDF2_ROUNDS = 200_000
+SESSION_DAYS = 30
+MAX_FAILED_LOGINS = 5
+LOCK_MINUTES = 5
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     user_id     INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL,
     created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash  TEXT PRIMARY KEY,
+    user_id     INTEGER NOT NULL,
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS ratings (
     user_id     INTEGER NOT NULL,
@@ -38,6 +55,12 @@ class AppStore:
         self._lock = threading.Lock()
         with self._conn() as conn:
             conn.executescript(SCHEMA)
+            # columns added after the first release (profiles created before have no PIN)
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)")}
+            for col, ddl in (("pin_hash", "TEXT"), ("failed_logins", "INTEGER NOT NULL DEFAULT 0"),
+                             ("locked_until", "TEXT")):  # fmt: skip
+                if col not in cols:
+                    conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
             seq = conn.execute("SELECT seq FROM sqlite_sequence WHERE name='users'").fetchone()
             if seq is None:
                 conn.execute(
@@ -60,26 +83,63 @@ class AppStore:
     def is_app_user(user_id: int) -> bool:
         return user_id >= APP_USER_ID_START
 
-    def create_user(self, name: str) -> dict:
+    def create_user(self, name: str, pin: str) -> dict:
         now = datetime.now(timezone.utc).isoformat()
         with self._conn() as conn:
-            cur = conn.execute("INSERT INTO users(name, created_at) VALUES (?, ?)", (name, now))
+            cur = conn.execute("INSERT INTO users(name, created_at, pin_hash) VALUES (?, ?, ?)",
+                               (name, now, hash_pin(pin)))  # fmt: skip
             return {"user_id": cur.lastrowid, "name": name, "created_at": now}
+
+    def check_pin(self, user_id: int, pin: str) -> str:
+        """'ok' | 'unknown' | 'locked' | 'wrong' | 'pin_set' (first PIN for an old profile)."""
+        now = datetime.now(timezone.utc)
+        with self._conn() as conn:
+            row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
+            if row is None:
+                return "unknown"
+            if row["locked_until"] and datetime.fromisoformat(row["locked_until"]) > now:
+                return "locked"
+            if row["pin_hash"] is None:  # profile from before PINs existed: claim it
+                conn.execute("UPDATE users SET pin_hash = ?, failed_logins = 0 WHERE user_id = ?",
+                             (hash_pin(pin), user_id))  # fmt: skip
+                return "pin_set"
+            if verify_pin(pin, row["pin_hash"]):
+                conn.execute("UPDATE users SET failed_logins = 0, locked_until = NULL "
+                             "WHERE user_id = ?", (user_id,))  # fmt: skip
+                return "ok"
+            failed = row["failed_logins"] + 1
+            locked = (now + timedelta(minutes=LOCK_MINUTES)).isoformat() \
+                if failed >= MAX_FAILED_LOGINS else None
+            conn.execute("UPDATE users SET failed_logins = ?, locked_until = ? WHERE user_id = ?",
+                         (0 if locked else failed, locked, user_id))  # fmt: skip
+            return "locked" if locked else "wrong"
+
+    def create_session(self, user_id: int) -> tuple[str, str]:
+        token = secrets.token_urlsafe(32)
+        now = datetime.now(timezone.utc)
+        expires = (now + timedelta(days=SESSION_DAYS)).isoformat()
+        with self._conn() as conn:
+            conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now.isoformat(),))
+            conn.execute("INSERT INTO sessions VALUES (?, ?, ?, ?)",
+                         (_sha256(token), user_id, now.isoformat(), expires))  # fmt: skip
+        return token, expires
+
+    def session_user(self, token: str) -> int | None:
+        with self._conn() as conn:
+            row = conn.execute("SELECT user_id, expires_at FROM sessions WHERE token_hash = ?",
+                               (_sha256(token),)).fetchone()  # fmt: skip
+        if row is None or datetime.fromisoformat(row["expires_at"]) < datetime.now(timezone.utc):
+            return None
+        return int(row["user_id"])
+
+    def delete_session(self, token: str) -> None:
+        with self._conn() as conn:
+            conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_sha256(token),))
 
     def get_user(self, user_id: int) -> dict | None:
         with self._conn() as conn:
             row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
             return dict(row) if row else None
-
-    def list_users(self, limit: int = 200) -> list[dict]:
-        with self._conn() as conn:
-            rows = conn.execute(
-                "SELECT u.user_id, u.name, u.created_at, COUNT(r.movie_id) AS n_ratings "
-                "FROM users u LEFT JOIN ratings r ON r.user_id = u.user_id "
-                "GROUP BY u.user_id ORDER BY u.user_id DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
-            return [dict(r) for r in rows]
 
     def count_users(self) -> int:
         with self._conn() as conn:
@@ -118,3 +178,22 @@ class AppStore:
             return True
         except sqlite3.Error:
             return False
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def hash_pin(pin: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", pin.encode(), salt, PBKDF2_ROUNDS)
+    return f"pbkdf2_sha256${PBKDF2_ROUNDS}${salt.hex()}${digest.hex()}"
+
+
+def verify_pin(pin: str, stored: str) -> bool:
+    try:
+        _, rounds, salt, digest = stored.split("$")
+        check = hashlib.pbkdf2_hmac("sha256", pin.encode(), bytes.fromhex(salt), int(rounds))
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(check.hex(), digest)  # constant time

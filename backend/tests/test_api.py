@@ -41,10 +41,16 @@ def test_unknown_movie_is_404_with_error_body(client):
     assert resp.json()["error"]["code"] == "not_found" and resp.json()["error"]["request_id"]
 
 
+def signup(client, name="Sai", pin="2468"):
+    body = client.post("/users", json={"name": name, "pin": pin}).json()
+    return body["user"]["user_id"], {"Authorization": f"Bearer {body['token']}"}
+
+
 def test_new_profile_flow_popularity_then_fold_in(client, fake_model):
-    user = client.post("/users", json={"name": "Sai"}).json()
-    uid = user["user_id"]
-    assert uid >= 10_000_000 and user["kind"] == "app"
+    body = client.post("/users", json={"name": "Sai", "pin": "2468"}).json()
+    user, uid = body["user"], body["user"]["user_id"]
+    assert uid >= 10_000_000 and user["kind"] == "app" and len(body["token"]) > 30
+    client.headers["Authorization"] = f"Bearer {body['token']}"
 
     recs = client.get(f"/users/{uid}/recommendations?k=3").json()
     assert recs["strategy"] == "popularity" and len(recs["items"]) == 3
@@ -93,11 +99,13 @@ def test_unknown_movies_from_model_are_skipped(client):
     "method, url, body, status",
     [
         ("get", "/users/555/recommendations", None, 404),  # unknown MovieLens user
-        ("get", "/users/10000099", None, 404),  # unknown app user
+        ("get", "/users/10000099", None, 401),  # app profiles need a session
         ("put", "/users/7/ratings", {"movie_id": 1, "rating": 6}, 422),
         ("put", "/users/7/ratings", {"movie_id": 1, "rating": 3.3}, 422),
         ("put", "/users/7/ratings", {"movie_id": 424242, "rating": 3}, 400),
-        ("post", "/users", {"name": "   "}, 422),
+        ("post", "/users", {"name": "   ", "pin": "1234"}, 422),
+        ("post", "/users", {"name": "Sai", "pin": "12"}, 422),  # PIN too short
+        ("post", "/users", {"name": "Sai"}, 422),  # PIN required
         ("get", "/users/7/recommendations?k=0", None, 422),
         ("post", "/recommendations", {"ratings": {"424242": 4}}, 400),
     ],
@@ -155,13 +163,68 @@ def test_canary_requires_url(settings):
         bad.validate()
 
 
-def test_list_app_profiles_for_existing_profile_picker(client):
-    a = client.post("/users", json={"name": "Asha"}).json()
-    b = client.post("/users", json={"name": "Ben"}).json()
-    client.put(f"/users/{a['user_id']}/ratings", json={"movie_id": 1, "rating": 4})
-    profiles = client.get("/users").json()
-    assert [p["name"] for p in profiles] == ["Ben", "Asha"]  # newest first
-    assert profiles[1]["n_ratings"] == 1 and profiles[0]["user_id"] == b["user_id"]
+def test_profiles_are_private(client):
+    a_id, a_auth = signup(client, "Asha", "1111")
+    b_id, b_auth = signup(client, "Ben", "2222")
+    client.put(f"/users/{a_id}/ratings", json={"movie_id": 1, "rating": 4}, headers=a_auth)
+
+    # no token, or someone else's token -> refused; no way to list profiles
+    assert client.get(f"/users/{a_id}/ratings").status_code == 401
+    assert client.get(f"/users/{a_id}/ratings", headers=b_auth).status_code == 403
+    assert client.put(f"/users/{a_id}/ratings", json={"movie_id": 2, "rating": 1},
+                      headers=b_auth).status_code == 403  # fmt: skip
+    assert client.get(f"/users/{a_id}/recommendations", headers=b_auth).status_code == 403
+    assert client.get("/users").status_code in (404, 405)
+    assert client.get(f"/users/{a_id}", headers=a_auth).json()["n_ratings"] == 1
+    # MovieLens users are public demo personas
+    assert client.get("/users/42/recommendations").status_code == 200
+
+
+def test_login_me_logout(client):
+    uid, _ = signup(client, "Asha", "1357")
+    assert client.post("/auth/login", json={"user_id": uid, "pin": "0000"}).status_code == 401
+    unknown = client.post("/auth/login", json={"user_id": 10_000_999, "pin": "1357"})
+    assert unknown.status_code == 401
+    session = client.post("/auth/login", json={"user_id": uid, "pin": "1357"}).json()
+    auth = {"Authorization": f"Bearer {session['token']}"}
+    assert session["user"]["name"] == "Asha" and session["pin_was_set"] is False
+    assert client.get("/auth/me", headers=auth).json()["user_id"] == uid
+    assert client.post("/auth/logout", headers=auth).status_code == 204
+    assert client.get("/auth/me", headers=auth).status_code == 401  # token revoked
+    assert client.get("/auth/me").status_code == 401
+
+
+def test_five_wrong_pins_lock_the_profile(client):
+    uid, _ = signup(client, "Asha", "1357")
+    codes = [client.post("/auth/login", json={"user_id": uid, "pin": "9999"}).status_code
+             for _ in range(5)]  # fmt: skip
+    assert codes == [401, 401, 401, 401, 429]
+    # even the right PIN is refused while locked
+    resp = client.post("/auth/login", json={"user_id": uid, "pin": "1357"})
+    assert resp.status_code == 429 and resp.json()["error"]["code"] == "too_many_attempts"
+
+
+def test_pins_and_tokens_are_never_stored_in_clear(client, settings):
+    import sqlite3
+
+    uid, auth = signup(client, "Asha", "1357")
+    conn = sqlite3.connect(settings.app_db)
+    pin_hash = conn.execute("SELECT pin_hash FROM users WHERE user_id=?", (uid,)).fetchone()[0]
+    tokens = [r[0] for r in conn.execute("SELECT token_hash FROM sessions")]
+    assert pin_hash.startswith("pbkdf2_sha256$") and "1357" not in pin_hash
+    assert auth["Authorization"].split()[1] not in tokens
+
+
+def test_old_profile_without_pin_sets_it_at_first_sign_in(client, settings):
+    import sqlite3
+
+    conn = sqlite3.connect(settings.app_db)
+    uid = conn.execute("INSERT INTO users(name, created_at) VALUES (?, ?)",
+                       ("Old", "2026-10-20T10:00:00+00:00")).lastrowid
+    conn.commit()
+    first = client.post("/auth/login", json={"user_id": uid, "pin": "4242"}).json()
+    assert first["pin_was_set"] is True
+    assert client.post("/auth/login", json={"user_id": uid, "pin": "1111"}).status_code == 401
 
 
 def test_metrics_report_model_server_liveness(client, fake_model):

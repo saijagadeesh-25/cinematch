@@ -1,0 +1,10 @@
+# CineMatch look: warm accent colour, light background, readable font
+[theme]
+base = "light"
+primaryColor = "#e4572e"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f5f3f1"
+textColor = "#1f2328"
+
+[client]
+toolbarMode = "minimal"

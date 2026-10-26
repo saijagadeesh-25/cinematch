@@ -20,6 +20,25 @@ class NotFoundError(AppError):
     code = "not_found"
 
 
+class AuthRequiredError(AppError):
+    """No valid session token for an app profile (or wrong profile number / PIN)."""
+
+    status_code = 401
+    code = "auth_required"
+
+
+class ForbiddenError(AppError):
+    """Signed in, but as a different profile."""
+
+    status_code = 403
+    code = "forbidden"
+
+
+class TooManyAttemptsError(AppError):
+    status_code = 429
+    code = "too_many_attempts"
+
+
 class BadRequestError(AppError):
     status_code = 400
     code = "bad_request"

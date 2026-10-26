@@ -9,7 +9,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt && useradd --uid 1000 --create-home cinematch
-COPY app.py api_client.py ./
+COPY app.py api_client.py ui.py ./
+COPY .streamlit ./.streamlit
 
 USER 1000
 EXPOSE 8501

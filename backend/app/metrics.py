@@ -61,6 +61,12 @@ SEARCH_QUERIES = Counter(
     ["kind", "outcome"],
     registry=REGISTRY,
 )
+LOGINS = Counter(
+    "cinematch_logins_total",
+    "Sign-ups and sign-in attempts by outcome (ok, wrong, locked, unknown, pin_set, signup)",
+    ["outcome"],
+    registry=REGISTRY,
+)
 ALERTS_RECEIVED = Counter(
     "cinematch_alerts_received_total",
     "Alert notifications received from Alertmanager",

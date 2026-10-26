@@ -92,7 +92,7 @@ Streamlit frontend :8501 --REST--> FastAPI backend :8000 --REST--> MLflow model 
 | `mlflow` | `docker/mlflow` | Tracking server + model registry (`mlflow_store/` holds the DB and artifacts) |
 | `model-server` | same image | `mlflow models serve models:/cinematch-recommender@champion` - numpy only, no Spark |
 | `backend` | `backend/` | FastAPI: movies, profiles, ratings (SQLite), recommendations, pipeline status, `/metrics` |
-| `frontend` | `frontend/` | Streamlit UI: profile, rate movies, recommendations, my ratings, pipeline console, help |
+| `frontend` | `frontend/` | Streamlit UI: welcome + onboarding, recommendations, Discover (semantic search), rate movies, my ratings, pipeline console (tabs: pipeline / monitoring / retraining / models), help. Theme in `frontend/.streamlit/config.toml`; cards and poster fallback tiles in `frontend/ui.py` |
 
 ```bash
 dvc repro serving_store                  # catalogue + user histories the backend loads
@@ -102,6 +102,11 @@ docker compose ps                        # all services should become "healthy"
 
 - App: http://localhost:8501 · API docs: http://localhost:8000/docs · MLflow: http://localhost:5000
 - The frontend only knows `BACKEND_URL`; the backend only knows `MODEL_URL` / `MLFLOW_TRACKING_URI`.
+- App profiles are private: create one with a name + 4-12 digit PIN (`POST /users`), sign in with
+  profile number + PIN (`POST /auth/login`) and send the returned token as `Authorization: Bearer`.
+  PINs are stored as salted PBKDF2-SHA256 hashes, session tokens only as SHA-256; 5 wrong PINs lock a
+  profile for 5 minutes. There is no endpoint that lists profiles. The browser remembers the session
+  (30-day cookie) only if "Remember me" is ticked. MovieLens users stay public demo personas.
 - Every API error has the same shape: `{"error": {"code", "message", "request_id"}}`; a model outage is a 503,
   never a 500, and the rest of the app keeps working.
 - Training still runs on the host (`dvc repro`) and logs to the `mlflow` container on port 5000.

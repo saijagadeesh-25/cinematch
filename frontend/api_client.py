@@ -20,11 +20,15 @@ class ApiError(Exception):
 
 
 class Api:
-    def __init__(self, base_url: str = BACKEND_URL, session: requests.Session | None = None):
+    def __init__(self, base_url: str = BACKEND_URL, session: requests.Session | None = None,
+                 token: str | None = None):  # fmt: skip
         self.base = base_url.rstrip("/")
         self.http = session or requests.Session()
+        self.token = token  # session token of the signed-in profile (sent on every call)
 
     def _call(self, method: str, path: str, **kwargs) -> Any:
+        if self.token:
+            kwargs.setdefault("headers", {})["Authorization"] = f"Bearer {self.token}"
         try:
             resp = self.http.request(method, f"{self.base}{path}", timeout=TIMEOUT_S, **kwargs)
         except requests.ConnectionError as exc:
@@ -77,11 +81,17 @@ class Api:
         return self._call("GET", "/movies/genres")
 
     # users / ratings
-    def list_users(self):
-        return self._call("GET", "/users")
+    def create_user(self, name: str, pin: str):
+        return self._call("POST", "/users", json={"name": name, "pin": pin})
 
-    def create_user(self, name: str):
-        return self._call("POST", "/users", json={"name": name})
+    def login(self, user_id: int, pin: str):
+        return self._call("POST", "/auth/login", json={"user_id": int(user_id), "pin": pin})
+
+    def logout(self):
+        return self._call("POST", "/auth/logout")
+
+    def me(self):
+        return self._call("GET", "/auth/me")
 
     def user(self, user_id: int):
         return self._call("GET", f"/users/{int(user_id)}")

@@ -69,8 +69,12 @@ class StatelessRecommendationRequest(BaseModel):
         return value
 
 
+PIN_PATTERN = r"^[0-9]{4,12}$"
+
+
 class UserCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=60)
+    pin: str = Field(..., pattern=PIN_PATTERN, description="4-12 digits, needed to sign in")
 
     @field_validator("name")
     @classmethod
@@ -88,6 +92,20 @@ class User(BaseModel):
     n_ratings: int
     n_history: int = Field(0, description="ratings from the MovieLens training history")
     created_at: datetime | None = None
+
+
+class LoginRequest(BaseModel):
+    user_id: int = Field(..., description="profile number shown when the profile was created")
+    pin: str = Field(..., pattern=PIN_PATTERN)
+
+
+class Session(BaseModel):
+    """Returned by sign-up and sign-in. Send the token as `Authorization: Bearer <token>`."""
+
+    user: User
+    token: str
+    expires_at: datetime
+    pin_was_set: bool = False
 
 
 class RatingIn(BaseModel):

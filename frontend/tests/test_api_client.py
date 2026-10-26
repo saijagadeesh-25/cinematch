@@ -68,3 +68,11 @@ def test_non_json_error_body():
 
 def test_delete_204_returns_none():
     assert Api("http://b", FakeSession(FakeResponse(204))).unrate(1, 2) is None
+
+
+def test_session_token_is_sent_only_when_signed_in():
+    session = FakeSession(FakeResponse(200, {"user_id": 10000001}))
+    Api("http://b", session).me()
+    assert "headers" not in session.calls[-1][2]
+    Api("http://b", session, token="tok123").me()
+    assert session.calls[-1][2]["headers"] == {"Authorization": "Bearer tok123"}
