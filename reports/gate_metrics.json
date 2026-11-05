@@ -2,7 +2,7 @@
   "passed": true,
   "checks_passed": 10,
   "checks_total": 10,
-  "latency_p50_ms": 1.459,
-  "latency_p95_ms": 2.115,
-  "fold_in_cosine": 0.9998
+  "latency_p50_ms": 1.95,
+  "latency_p95_ms": 2.409,
+  "fold_in_cosine": 0.9999
 }
