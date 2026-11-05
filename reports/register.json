@@ -1,7 +1,7 @@
 {
   "model_name": "cinematch-recommender",
-  "version": "2",
-  "champion_version": "1",
-  "challenger_version": "2",
-  "register_run_id": "57a045bd5d5d4e998e32acfc806ce9eb"
+  "version": "3",
+  "champion_version": "2",
+  "challenger_version": "3",
+  "register_run_id": "d1755e61e90b41e6abda94b31c495261"
 }

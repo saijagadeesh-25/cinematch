@@ -5,6 +5,10 @@
       "passed": true,
       "detail": "spark session started: False; pyspark in requirements: False"
     },
+    "artifacts_encrypted": {
+      "passed": true,
+      "detail": "1 factor file(s) AES-256-GCM encrypted; tampered copy refused"
+    },
     "known_user_recs": {
       "passed": true,
       "detail": "50/50 users got 10 valid movies"
@@ -31,11 +35,11 @@
     },
     "latency": {
       "passed": true,
-      "detail": "p50 0.93 ms, p95 0.96 ms (limit 200.0)"
+      "detail": "p50 1.46 ms, p95 2.11 ms (limit 200.0)"
     },
     "beats_popularity": {
       "passed": true,
-      "detail": "ALS NDCG@10 0.0959 vs popularity 0.0349"
+      "detail": "ALS NDCG@10 0.0980 vs popularity 0.0359"
     }
   }
 }

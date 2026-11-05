@@ -37,7 +37,7 @@ stages:
           model_dir: models
         spark:
           master: local[*]
-          driver_memory: 6g
+          driver_memory: 5g
           shuffle_partitions: 64
           timezone: UTC
     outs:
@@ -111,7 +111,7 @@ stages:
         data.cutoff_date: '2019-01-01'
         spark:
           master: local[*]
-          driver_memory: 6g
+          driver_memory: 5g
           shuffle_partitions: 64
           timezone: UTC
     outs:
@@ -144,18 +144,18 @@ stages:
       nfiles: 4
     - path: data/processed/training_ratings.parquet
       hash: md5
-      md5: b0feadcbeafee8bd620503bc8f315ad2.dir
-      size: 201374816
+      md5: aa7ad23bc9c7bbd07b261e145608a969.dir
+      size: 202119449
       nfiles: 5
     - path: src/cinematch/train
       hash: md5
-      md5: 9e6767a4491cbb26b4dba1c20f68d196.dir
-      size: 43761
+      md5: 90bb9562b040c68cf4a4fa92784fdf73.dir
+      size: 44006
       nfiles: 11
     - path: src/cinematch/utils
       hash: md5
-      md5: 7dc710574a242d3cf3af658c88996cce.dir
-      size: 7891
+      md5: 7a45d4f9f8675a59f5ae30b1c2d041fc.dir
+      size: 8011
       nfiles: 4
     params:
       params.yaml:
@@ -189,29 +189,34 @@ stages:
     outs:
     - path: reports/train_eval_metrics.json
       hash: md5
-      md5: 8f3376e308d8cdd0bec36b48b01d30e7
-      size: 779
+      md5: 2908d98f3ba1dd3792b12f4ddc15ef53
+      size: 776
   train_final:
     cmd: python -m cinematch.train.train_final --params params.yaml
     deps:
     - path: data/processed/training_ratings.parquet
       hash: md5
-      md5: b0feadcbeafee8bd620503bc8f315ad2.dir
-      size: 201374816
+      md5: aa7ad23bc9c7bbd07b261e145608a969.dir
+      size: 202119449
       nfiles: 5
     - path: reports/train_eval_metrics.json
       hash: md5
-      md5: 8f3376e308d8cdd0bec36b48b01d30e7
-      size: 779
+      md5: 2908d98f3ba1dd3792b12f4ddc15ef53
+      size: 776
+    - path: src/cinematch/security
+      hash: md5
+      md5: 5b8cef1dca5cee3ba9d85218cc044133.dir
+      size: 34589
+      nfiles: 4
     - path: src/cinematch/train
       hash: md5
-      md5: 9e6767a4491cbb26b4dba1c20f68d196.dir
-      size: 43761
+      md5: 90bb9562b040c68cf4a4fa92784fdf73.dir
+      size: 44006
       nfiles: 11
     - path: src/cinematch/utils
       hash: md5
-      md5: 7dc710574a242d3cf3af658c88996cce.dir
-      size: 7891
+      md5: 7a45d4f9f8675a59f5ae30b1c2d041fc.dir
+      size: 8011
       nfiles: 4
     params:
       params.yaml:
@@ -228,25 +233,30 @@ stages:
           prior_votes: 50
         train.final_user_fraction: 1.0
     outs:
-    - path: models/als_factors.npz
+    - path: models/als_factors.npz.enc
       hash: md5
-      md5: e2a36eb405daa86a61841b85238e9ce4
-      size: 42174401
+      md5: 1045d2d1ed6e0e0bdf0a3f20e9eaa978
+      size: 42301560
     - path: reports/train_final_metrics.json
       hash: md5
-      md5: a605b0d960bcaed2a4951b08f870f817
-      size: 200
+      md5: 946e5c159e059a1112966cc7f19db781
+      size: 199
   export_model:
     cmd: python -m cinematch.serve.export --params params.yaml
     deps:
-    - path: models/als_factors.npz
+    - path: models/als_factors.npz.enc
       hash: md5
-      md5: e2a36eb405daa86a61841b85238e9ce4
-      size: 42174401
+      md5: 1045d2d1ed6e0e0bdf0a3f20e9eaa978
+      size: 42301560
+    - path: src/cinematch/security
+      hash: md5
+      md5: 5b8cef1dca5cee3ba9d85218cc044133.dir
+      size: 34589
+      nfiles: 4
     - path: src/cinematch/serve
       hash: md5
-      md5: f9a1c978bd726aa9b2eb3294102bad24.dir
-      size: 34335
+      md5: 1e18605a685865cd5337ccd70553ec0f.dir
+      size: 36115
       nfiles: 7
     - path: src/cinematch/train/scoring.py
       hash: md5
@@ -271,34 +281,34 @@ stages:
     outs:
     - path: models/cinematch_pyfunc
       hash: md5
-      md5: 0d63d70dc372e0cbce8b93f04eb96d07.dir
-      size: 42352175
-      nfiles: 50
+      md5: f81dd6980b2ee244f40874221afc223e.dir
+      size: 42535855
+      nfiles: 58
     - path: reports/export_metrics.json
       hash: md5
-      md5: 07ceb014657517ecacac834f96e49f94
+      md5: 24f1b46efc530fdd9f0308b3f4f9bcf6
       size: 53
   sanity_gate:
     cmd: python -m cinematch.serve.gate --params params.yaml
     deps:
     - path: data/processed/training_ratings.parquet
       hash: md5
-      md5: b0feadcbeafee8bd620503bc8f315ad2.dir
-      size: 201374816
+      md5: aa7ad23bc9c7bbd07b261e145608a969.dir
+      size: 202119449
       nfiles: 5
     - path: models/cinematch_pyfunc
       hash: md5
-      md5: 0d63d70dc372e0cbce8b93f04eb96d07.dir
-      size: 42352175
-      nfiles: 50
+      md5: f81dd6980b2ee244f40874221afc223e.dir
+      size: 42535855
+      nfiles: 58
     - path: reports/train_eval_metrics.json
       hash: md5
-      md5: 8f3376e308d8cdd0bec36b48b01d30e7
-      size: 779
+      md5: 2908d98f3ba1dd3792b12f4ddc15ef53
+      size: 776
     - path: src/cinematch/serve
       hash: md5
-      md5: f9a1c978bd726aa9b2eb3294102bad24.dir
-      size: 34335
+      md5: 1e18605a685865cd5337ccd70553ec0f.dir
+      size: 36115
       nfiles: 7
     params:
       params.yaml:
@@ -313,31 +323,31 @@ stages:
     outs:
     - path: reports/gate_metrics.json
       hash: md5
-      md5: c5da46efd41980a3c0b316a4a5760225
-      size: 145
+      md5: 1941121f92ce871f71c3c48efe7e5c05
+      size: 147
     - path: reports/gate_report.json
       hash: md5
-      md5: 123d8dd9544e15c1be5a1d542388a5d8
-      size: 1041
+      md5: 8c085831a0065fa373937030914d3fb2
+      size: 1179
   register:
     cmd: python -m cinematch.serve.register --params params.yaml
     deps:
     - path: models/cinematch_pyfunc
       hash: md5
-      md5: 0d63d70dc372e0cbce8b93f04eb96d07.dir
-      size: 42352175
-      nfiles: 50
+      md5: f81dd6980b2ee244f40874221afc223e.dir
+      size: 42535855
+      nfiles: 58
     - path: reports/gate_report.json
       hash: md5
-      md5: 123d8dd9544e15c1be5a1d542388a5d8
-      size: 1041
+      md5: 8c085831a0065fa373937030914d3fb2
+      size: 1179
     params:
       params.yaml:
         serve.model_name: cinematch-recommender
     outs:
     - path: reports/register.json
       hash: md5
-      md5: f1a3580f040f46a0b8cd9ae3c431904c
+      md5: 32b0107980e6ccd49af99f0a67023b43
       size: 174
   serving_store:
     cmd: python -m cinematch.serving_store.build --params params.yaml
@@ -349,8 +359,8 @@ stages:
       nfiles: 4
     - path: data/processed/training_ratings.parquet
       hash: md5
-      md5: b0feadcbeafee8bd620503bc8f315ad2.dir
-      size: 201374816
+      md5: aa7ad23bc9c7bbd07b261e145608a969.dir
+      size: 202119449
       nfiles: 5
     - path: src/cinematch/serving_store
       hash: md5
@@ -364,13 +374,13 @@ stages:
     outs:
     - path: data/serving
       hash: md5
-      md5: 764c7543a8723735ede6527e27d9721f.dir
-      size: 135838130
+      md5: cd49e190f437dbf7827b26980467b792.dir
+      size: 136269346
       nfiles: 2
     - path: reports/serving_store_metrics.json
       hash: md5
-      md5: ac18e14e8504bbac68288937d38cf3cc
-      size: 137
+      md5: 1fca66f44add58fbfe749e4ffcfabcc6
+      size: 138
   training_set:
     cmd: python -m cinematch.retrain.training_set --params params.yaml
     deps:
@@ -390,16 +400,16 @@ stages:
       size: 4542
     params:
       params.yaml:
-        retrain.through_week: '2019-02-04'
+        retrain.through_week: '2019-02-25'
     outs:
     - path: data/processed/training_ratings.parquet
       hash: md5
-      md5: b0feadcbeafee8bd620503bc8f315ad2.dir
-      size: 201374816
+      md5: aa7ad23bc9c7bbd07b261e145608a969.dir
+      size: 202119449
       nfiles: 5
     - path: reports/training_set_metrics.json
       hash: md5
-      md5: c3692e6ad3429f7c35c63a054f74521a
+      md5: 2e8079c63674b482e34d42df08102413
       size: 176
   embed_movies:
     cmd: python -m cinematch.search.embed --params params.yaml

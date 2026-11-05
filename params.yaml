@@ -14,7 +14,7 @@ data:
 
 spark:
   master: "local[*]"
-  driver_memory: "6g"
+  driver_memory: "5g"
   shuffle_partitions: 64
   timezone: "UTC"
 
