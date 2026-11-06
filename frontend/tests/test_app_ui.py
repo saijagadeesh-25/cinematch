@@ -50,6 +50,7 @@ class FakeBackend:
         self.ratings: dict[int, dict[int, float]] = {10000001: {}}
         self.down = False
         self.expire_tokens = False
+        self.canaries: list[dict] = []
 
     def user(self, uid: int) -> dict:
         n = len(self.ratings.get(uid, {}))
@@ -142,8 +143,8 @@ class FakeBackend:
         if path == "/pipeline/alerts":
             return {"available": True, "alerts": []}
         if path == "/pipeline/retraining":
-            return {"available": False, "state": {}, "canary": {"active": False},
-                    "decisions": [], "canaries": []}
+            return {"available": bool(self.canaries), "state": {},
+                    "canary": {"active": False}, "decisions": [], "canaries": self.canaries}
         raise AssertionError(f"frontend called an unknown route: {method} {path}")
 
 
@@ -282,6 +283,25 @@ def test_cards_show_recent_activity_and_console_shows_feature_store(backend):
     metrics = {m.label: m.value for m in at.metric}
     assert metrics["Training snapshot"] == "2019-03-18" and metrics["Skew check"] == "passed"
     assert metrics["In sync with replay"] == "yes"
+
+
+def test_canary_history_shows_the_confidence_interval(backend):
+    paired = {"week": "2019-03-11", "users": 2400, "champion_hit_rate": 0.141,
+              "challenger_hit_rate": 0.152, "difference": 0.011, "ci_low": -0.004,
+              "ci_high": 0.026, "confidence": 0.95, "mcnemar_p": 0.17}  # fmt: skip
+    record = {"finished_at": "2026-11-07T10:00:00+00:00", "outcome": "promoted",
+              "challenger_version": "6", "champion_version_after": "6",
+              "through_week": "2019-03-11", "reason": "all canary checks passed",
+              "evaluation": {"paired": paired, "checks": [
+                  {"check": "hit_rate", "passed": True, "detail": "CI -0.004..+0.026"}]}}
+    old = {**record, "challenger_version": "2", "evaluation": {"paired": {
+        "week": "2019-02-04", "users": 300, "champion_hit_rate": 0.12,
+        "challenger_hit_rate": 0.143}}}  # recorded before the statistical check
+    backend.canaries = [old, record]
+    at = go(app(), "🛠️ Pipeline console")
+    no_crash(at)
+    table = next(df.value for df in at.dataframe if "difference (95% CI)" in df.value.columns)
+    assert table["difference (95% CI)"].tolist() == ["+0.011 (-0.004..+0.026)", "–"]
 
 
 def test_discover_search_and_more_like_this(backend):

@@ -278,6 +278,8 @@ def test_paired_hit_rate_compares_both_models_on_the_same_users(tmp_path, monkey
     # user 3 is not in the history (new user) -> not part of the paired comparison
     assert res["users"] == 2
     assert res["champion_hit_rate"] == 0.5 and res["challenger_hit_rate"] == 1.0
+    assert res["pairs"] == {"both": 1, "champion_only": 0, "challenger_only": 1, "neither": 0}
+    assert res["difference"] == 0.5 and res["mcnemar_p"] == 1.0  # 1 discordant user: no evidence
 
 
 def test_compose_helper_reports_failures(monkeypatch):

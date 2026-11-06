@@ -703,6 +703,10 @@ def retraining_section() -> None:
                 "hit-rate champion / challenger": (
                     f"{paired['champion_hit_rate']:.3f} / {paired['challenger_hit_rate']:.3f}"
                     if paired.get("champion_hit_rate") is not None else "–"),
+                "difference (95% CI)": (
+                    f"{paired['difference']:+.3f} "
+                    f"({paired['ci_low']:+.3f}..{paired['ci_high']:+.3f})"
+                    if paired.get("ci_low") is not None else "–"),
                 "reason": r["reason"],
             })  # fmt: skip
         st.caption("Canary rollouts (newest first)")

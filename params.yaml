@@ -113,8 +113,11 @@ canary:                         # rollout of a retrained model (alias challenger
   min_requests: 10              # live canary requests needed before deciding
   max_error_rate_increase: 0.02 # canary error rate may exceed the champion's by at most this
   max_latency_ratio: 1.5        # canary p95 latency <= ratio x champion p95 (+50 ms slack)
-  max_hit_rate_drop: 0.02       # challenger hit-rate@10 on the canary week >= champion - this
-  eval_users: 300               # returning users in the paired champion/challenger comparison
+  max_hit_rate_drop: 0.02       # non-inferiority margin: 95% CI of (challenger - champion)
+                                #   hit-rate@10 must stay above -this
+  confidence: 0.95              # confidence level of that interval (bootstrap over users)
+  bootstrap_samples: 5000
+  eval_users: 3000              # returning users in the paired comparison (at most; all if fewer)
 
 search:                         # semantic movie search (Phase 5)
   model: BAAI/bge-small-en-v1.5 # fastembed model; the backend image bakes in the same one

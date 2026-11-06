@@ -165,6 +165,55 @@ def test_canary_rolls_back_on_any_failed_check(live, paired, force, failed):
     assert d["decision"] == "rollback" and d["failed"] == failed
 
 
+def _hits(both, champion_only, challenger_only, neither):
+    champ = [1] * both + [1] * champion_only + [0] * challenger_only + [0] * neither
+    chall = [1] * both + [0] * champion_only + [1] * challenger_only + [0] * neither
+    return champ, chall
+
+
+def test_mcnemar_exact_matches_hand_computed_values():
+    assert canary.mcnemar_exact(0, 0) == 1.0
+    assert canary.mcnemar_exact(5, 5) == 1.0
+    # 9 vs 1 discordant pairs: 2 * (C(10,0) + C(10,1)) / 2^10 = 22 / 1024
+    assert canary.mcnemar_exact(9, 1) == pytest.approx(22 / 1024)
+    assert canary.mcnemar_exact(1, 9) == canary.mcnemar_exact(9, 1)  # symmetric
+    assert canary.mcnemar_exact(150, 100) < 0.01
+
+
+def test_paired_stats_interval_and_counts():
+    same = canary.paired_stats(*_hits(40, 0, 0, 260))
+    assert same["difference"] == 0 and same["ci_low"] == same["ci_high"] == 0
+    assert same["mcnemar_p"] == 1.0
+    s = canary.paired_stats(*_hits(150, 30, 60, 1260))  # +30 users out of 1500
+    assert s["pairs"] == {"both": 150, "champion_only": 30, "challenger_only": 60,
+                          "neither": 1260}  # fmt: skip
+    assert s["difference"] == 0.02 and s["ci_low"] < 0.02 < s["ci_high"] and s["ci_low"] > 0
+    assert s["mcnemar_p"] < 0.01
+    again = canary.paired_stats(*_hits(150, 30, 60, 1260))
+    assert again == s  # seeded: the same data always gives the same decision
+    assert canary.paired_stats([], [])["difference"] is None
+
+
+def _paired(both, champion_only, challenger_only, neither, week="2019-02-11"):
+    champ, chall = _hits(both, champion_only, challenger_only, neither)
+    n = len(champ)
+    return {"week": week, "users": n, "champion_hit_rate": sum(champ) / n,
+            "challenger_hit_rate": sum(chall) / n, **canary.paired_stats(champ, chall)}
+
+
+@pytest.mark.parametrize("pairs, decision", [
+    ((180, 20, 40, 1260), "promote"),   # clearly better
+    ((200, 30, 30, 1240), "promote"),   # equally good, enough users: CI is narrow
+    ((180, 60, 20, 1240), "rollback"),  # clearly worse
+    ((10, 2, 2, 86), "rollback"),       # equal but only 100 users: CI too wide to be sure
+])  # fmt: skip
+def test_hit_rate_check_is_a_non_inferiority_test(pairs, decision):
+    d = canary.decide(_live(), _paired(*pairs), CCFG)
+    assert d["decision"] == decision
+    detail = next(c["detail"] for c in d["checks"] if c["check"] == "hit_rate")
+    assert "95% CI" in detail and "McNemar p=" in detail
+
+
 def test_checks_without_data_are_skipped_not_failed():
     live = _live(s_p95=None)
     d = canary.decide(live, None, CCFG)

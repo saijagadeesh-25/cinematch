@@ -12,6 +12,9 @@ metric with variant="stable" | "canary". Two kinds of evidence decide the rollou
   paired   both models answer for the same returning users of the canary week, and we
            check who recommended a movie the user then rated >= 4 (hit-rate@10). Paired
            -> the comparison isn't drowned in the noise of a 10% traffic sample.
+           Decision = non-inferiority test: a bootstrap 95% confidence interval of
+           (challenger - champion) must have its lower end >= -max_hit_rate_drop, so we are
+           95% sure the challenger is at most 2 points worse; exact McNemar p-value reported.
 
 Promotion moves traffic before restarting anything, so users never hit a down server:
 canary weight 1.0 -> champion alias -> restart model-server -> canary off.
@@ -166,8 +169,52 @@ def paired_hit_rate(params: dict[str, Any], week: str, k: int = 10) -> dict[str,
         "users": len(users),
         "champion_hit_rate": float(np.mean(hits["champion"])) if len(users) else None,
         "challenger_hit_rate": float(np.mean(hits["challenger"])) if len(users) else None,
+        **paired_stats(hits["champion"], hits["challenger"],
+                       confidence=float(cfg.get("confidence", 0.95)),
+                       n_boot=int(cfg.get("bootstrap_samples", 5000)),
+                       seed=zlib.crc32(f"bootstrap-{week}".encode())),  # fmt: skip
         "sample_users": [int(u) for u in users[:50]],
     }
+
+
+def paired_stats(champion: list[int], challenger: list[int], confidence: float = 0.95,
+                 n_boot: int = 5000, seed: int = 0) -> dict[str, Any]:  # fmt: skip
+    """How much better or worse the challenger is, with its uncertainty.
+
+    Both models answered for the same users, so only users where they disagree carry
+    information: b = only the challenger hit, c = only the champion hit.
+    difference   (b - c) / n  = challenger hit-rate - champion hit-rate
+    CI           bootstrap over users (resampling the four hit/miss combinations)
+    mcnemar_p    exact two-sided McNemar test: could b vs c be a coin flip?
+    """
+    ch, cc = np.asarray(champion, dtype=int), np.asarray(challenger, dtype=int)
+    n = len(ch)
+    if n == 0:
+        return {"pairs": None, "difference": None, "ci_low": None, "ci_high": None,
+                "confidence": confidence, "mcnemar_p": None}  # fmt: skip
+    pairs = {"both": int(np.sum(ch & cc)), "champion_only": int(np.sum(ch & (1 - cc))),
+             "challenger_only": int(np.sum((1 - ch) & cc)),
+             "neither": int(np.sum((1 - ch) & (1 - cc)))}  # fmt: skip
+    b, c = pairs["challenger_only"], pairs["champion_only"]
+    probs = np.array([pairs["both"], c, b, pairs["neither"]], dtype=float) / n
+    draws = np.random.default_rng(seed).multinomial(n, probs, size=n_boot)
+    diffs = (draws[:, 2] - draws[:, 1]) / n
+    alpha = (1 - confidence) / 2
+    low, high = np.quantile(diffs, [alpha, 1 - alpha])
+    return {"pairs": pairs, "difference": round((b - c) / n, 4),
+            "ci_low": round(float(low), 4), "ci_high": round(float(high), 4),
+            "confidence": confidence, "mcnemar_p": round(mcnemar_exact(b, c), 4)}
+
+
+def mcnemar_exact(b: int, c: int) -> float:
+    """Two-sided exact McNemar p-value: P(a split at least this uneven | 50/50)."""
+    m, k = b + c, min(b, c)
+    if m == 0:
+        return 1.0
+    log_half = m * math.log(0.5)
+    tail = sum(math.exp(math.lgamma(m + 1) - math.lgamma(i + 1) - math.lgamma(m - i + 1)
+                        + log_half) for i in range(k + 1))  # fmt: skip
+    return min(1.0, 2 * tail)
 
 
 # ------------------------------------------------------------------ decision
@@ -202,11 +249,22 @@ def decide(
               f"canary {c_p95 * 1000:.0f} ms vs stable {s_p95 * 1000:.0f} ms "
               f"(max {limit * 1000:.0f} ms)")  # fmt: skip
 
+    margin = float(cfg.get("max_hit_rate_drop", 0.02))
     if not paired or paired.get("users", 0) == 0:
         check("hit_rate", None, "no returning users to compare - skipped")
-    else:
+    elif paired.get("ci_low") is not None:
+        # non-inferiority: we must be `confidence` sure the challenger is at most `margin`
+        # worse - a small or noisy sample gives a wide interval and keeps the champion
         ch, cc = paired["champion_hit_rate"], paired["challenger_hit_rate"]
-        floor = max(ch - float(cfg.get("max_hit_rate_drop", 0.02)), 0.0)
+        conf = f"{paired.get('confidence', 0.95):.0%}"
+        check("hit_rate", paired["ci_low"] >= -margin,
+              f"challenger {cc:.3f} vs champion {ch:.3f} on {paired['users']} users of week "
+              f"{paired['week']}: difference {paired['difference']:+.3f}, {conf} CI "
+              f"{paired['ci_low']:+.3f}..{paired['ci_high']:+.3f}, McNemar p="
+              f"{paired['mcnemar_p']:.3f} (needs CI low >= {-margin:+.3f})")  # fmt: skip
+    else:  # evaluations recorded before the statistical check existed
+        ch, cc = paired["champion_hit_rate"], paired["challenger_hit_rate"]
+        floor = max(ch - margin, 0.0)
         check("hit_rate", cc >= floor,
               f"challenger {cc:.3f} vs champion {ch:.3f} on {paired['users']} users "
               f"of week {paired['week']} (min {floor:.3f})")  # fmt: skip

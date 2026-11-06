@@ -309,7 +309,8 @@ def _log_canary_run(ctx: Ctx, state: dict[str, Any], result: dict[str, Any]) -> 
             metrics[f"{variant}_error_rate"] = m["error_rate"]
             if m["p95_s"] is not None:
                 metrics[f"{variant}_p95_ms"] = 1000 * m["p95_s"]
-        for key in ("champion_hit_rate", "challenger_hit_rate", "users"):
+        for key in ("champion_hit_rate", "challenger_hit_rate", "users", "difference",
+                    "ci_low", "ci_high", "mcnemar_p"):
             if result["paired"].get(key) is not None:
                 metrics[f"paired_{key}"] = result["paired"][key]
         mlflow.log_metrics(metrics)
