@@ -87,7 +87,7 @@ def step_lint() -> str:
     except ImportError:
         raise RuntimeError("flake8 is not installed: pip install flake8") from None
     sh([PY, "-m", "flake8", "src", "airflow", "backend/app", "backend/tests", "frontend",
-        "tests", "scripts"])  # fmt: skip
+        "tests", "scripts", "feature_repo"])  # fmt: skip
     return "no flake8 findings"
 
 
@@ -167,7 +167,8 @@ STEPS = {"lint": step_lint, "test": step_test, "configs": step_configs, "dags": 
 
 
 # a push touching any of these runs the full DVC pipeline check as well
-PIPELINE_PATHS = ("dvc.yaml", "params.yaml", "src/", "scripts/ci/", "pyproject.toml")
+PIPELINE_PATHS = ("dvc.yaml", "params.yaml", "src/", "scripts/ci/", "pyproject.toml",
+                  "feature_repo/")
 ZERO = "0" * 40
 
 

@@ -96,6 +96,9 @@ class Api:
     def user(self, user_id: int):
         return self._call("GET", f"/users/{int(user_id)}")
 
+    def user_features(self, user_id: int):
+        return self._call("GET", f"/users/{int(user_id)}/features")
+
     def example_users(self):
         return self._call("GET", "/users/examples")
 
@@ -127,6 +130,9 @@ class Api:
 
     def pipeline_retraining(self, limit: int = 20):
         return self._call("GET", "/pipeline/retraining", params={"limit": limit})
+
+    def pipeline_features(self):
+        return self._call("GET", "/pipeline/features")
 
     def pipeline_models(self):
         return self._call("GET", "/pipeline/models")

@@ -39,6 +39,7 @@ OVERRIDES = {
     "retrain": {"through_week": ""},
     "search": {"model": "hash:64", "min_self_retrieval": 0.3, "eval_sample": 100,
                "qdrant_url": ":memory:"},
+    "features": {"skew_sample": 100},
 }  # fmt: skip
 
 
@@ -79,6 +80,9 @@ def check(workdir: Path) -> list[str]:
         "serving_store_metrics.json": lambda m: m["users"] > 0,
         "embed_metrics.json": lambda m: m.get("passed") is True,
         "search_index.json": lambda m: m["points"] > 0 and m["self_hits"].startswith("50/50"),
+        "features_metrics.json": lambda m: m["users"] > 0 and m["movies"] > 0,
+        "feature_store.json": lambda m: m["passed"] is True and m["skew"]["mismatches"] == 0
+        and m["skew"]["user_stats"]["checked"] > 0,
     }
     for name, ok in expect.items():
         try:
@@ -88,7 +92,8 @@ def check(workdir: Path) -> list[str]:
             problems.append(f"{name}: {exc}")
     for out in ("data/processed/training_ratings.parquet", "models/cinematch_pyfunc",
                 "models/als_factors.npz.enc",
-                "data/serving/user_history.npz", "data/search/movie_vectors.npz"):  # fmt: skip
+                "data/serving/user_history.npz", "data/search/movie_vectors.npz",
+                "data/features/user_features.parquet", "data/feature_store/online.db"):  # fmt: skip
         if not (workdir / out).exists():
             problems.append(f"missing output {out}")
     return problems
@@ -102,6 +107,9 @@ def run(keep: bool = False, workdir: Path | None = None) -> dict:
         result["dataset"] = make(workdir)
         shutil.copy(ROOT / "dvc.yaml", workdir / "dvc.yaml")
         (workdir / "src").symlink_to(ROOT / "src", target_is_directory=True)
+        # a copy, not a symlink: Feast resolves its ../data paths from this folder
+        shutil.copytree(ROOT / "feature_repo", workdir / "feature_repo",
+                        ignore=shutil.ignore_patterns("__pycache__"))  # fmt: skip
         params = merge(yaml.safe_load((ROOT / "params.yaml").read_text()), OVERRIDES)
         (workdir / "params.yaml").write_text(yaml.safe_dump(params, sort_keys=False))
         subprocess.run(["git", "init", "-q"], cwd=workdir, check=True)  # dvc wants a scm

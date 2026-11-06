@@ -17,6 +17,8 @@ data/tmp/
 mlflow_store/
 data/app/
 monitoring_state/
+# Phase 2: Feast registry + online store, rebuilt by the feature_store stage
+data/feature_store/
 reports/ci/
 # Phase 9: keys and encrypted backups never go into git
 /models/*.npz

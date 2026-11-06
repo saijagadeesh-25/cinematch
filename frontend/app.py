@@ -81,7 +81,32 @@ def my_ratings() -> dict[int, float]:
 
 def ratings_changed() -> None:
     st.session_state.pop("_ratings", None)
+    st.session_state.pop("_taste", None)
     refresh_user()
+
+
+def my_taste() -> dict | None:
+    """The signed-in user's stats from the feature store; fetched once per rating change."""
+    user = current_user()
+    if not user:
+        return None
+    cached = st.session_state.get("_taste")
+    if cached is None or cached[0] != user["user_id"]:
+        try:  # optional extra: never show an error for it
+            data = api.user_features(user["user_id"])
+        except ApiError:
+            data = None
+        cached = (user["user_id"], data)
+        st.session_state["_taste"] = cached
+    return cached[1]
+
+
+def taste_line(f: dict | None) -> str:
+    if not f or f.get("source") == "unavailable" or not f.get("n_ratings"):
+        return ""
+    genres = ", ".join(f.get("top_genres") or []) or "–"
+    return (f"Avg rating {f['mean_rating']:.1f}★ · {f['liked_share']:.0%} liked · "
+            f"top genres: {genres}")  # fmt: skip
 
 
 def _cookie_script(value: str, max_age: int) -> None:
@@ -200,6 +225,9 @@ def sidebar() -> None:
         st.sidebar.markdown(f"**Signed in as:** {user['name']}")
         rated = user["n_ratings"] + user.get("n_history", 0)
         st.sidebar.caption(f"Profile #{user['user_id']} · {rated} rated movies")
+        taste = taste_line(my_taste())
+        if taste:
+            st.sidebar.caption(taste)
         if st.sidebar.button("Sign out" if st.session_state.get("token") else "Switch profile"):
             sign_out()
             st.rerun()
@@ -452,6 +480,14 @@ def stage_summary(stage: str, m: dict | None) -> str:
                     f"self-retrieval {m['self_retrieval_at_1']:.0%}")  # fmt: skip
         if stage == "search_index":
             return f"{m['points']:,} vectors in {m['collection']} (alias {m['alias']})"
+        if stage == "features":
+            return (f"{m['users']:,} users · {m['movies']:,} movies · as of "
+                    f"{m['as_of'][:10]}")  # fmt: skip
+        if stage == "feature_store":
+            skew = m["skew"]
+            compared = skew["user_stats"]["checked"] + skew["movie_stats"]["checked"]
+            return f"online store loaded · skew check {compared} compared, " \
+                f"{skew['mismatches']} mismatches"  # fmt: skip
     except (KeyError, TypeError, ValueError):
         pass
     return ""
@@ -571,6 +607,7 @@ def monitoring_section() -> None:
     if not mon["available"]:
         st.info("No weekly replay yet. Run `python -m cinematch.monitoring.replay --next` "
                 "to simulate a week of live traffic.")  # fmt: skip
+        feature_store_section()
         return
     weeks = mon["weeks"]
     last = weeks[-1]
@@ -607,7 +644,29 @@ def monitoring_section() -> None:
     bad = [w["week"] for w in weeks if not w["validation"]["passed"]]
     if bad:
         st.error(f"Rejected batches (failed critical checks): {', '.join(bad)}")
+    feature_store_section()
     st.caption(f"Live dashboards: [Grafana]({GRAFANA_UI})")
+
+
+def feature_store_section() -> None:
+    """Phase 2: is the Feast online store in sync with the replayed weeks?"""
+    fs = safe(api.pipeline_features)
+    if not fs:
+        return
+    st.markdown("##### Feature store (Feast)")
+    if not fs["online_available"]:
+        st.warning(f"Online feature store unavailable - run `dvc repro feature_store`. "
+                   f"{fs.get('error') or ''}")  # fmt: skip
+        return
+    offline, push, apply = fs.get("offline") or {}, fs.get("last_push") or {}, fs.get("apply")
+    c = st.columns(4)
+    c[0].metric("Training snapshot", (offline.get("as_of") or "–")[:10])
+    c[1].metric("Online store updated to", push.get("last_pushed_week") or "snapshot")
+    lag = fs.get("lag_weeks") or 0
+    c[2].metric("In sync with replay", "yes" if not lag else f"{lag} week(s) behind")
+    if apply:
+        c[3].metric("Skew check", "passed" if apply["passed"] else "FAILED",
+                    f"{apply['skew']['mismatches']} mismatches", delta_color="off")  # fmt: skip
 
 
 def retraining_section() -> None:

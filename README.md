@@ -135,9 +135,9 @@ distributions, share of new users / movies), measure **online hit-rate@10** by a
 backend for each active user's top-10 and checking the movies they then rated >= 4, then push
 everything to Prometheus and `monitoring_state/replay_history.jsonl` (shown in the pipeline console).
 
-**Alerts** (13 rules, unit-tested with `promtool test rules`): BackendDown, ModelServerDown,
+**Alerts** (15 rules, unit-tested with `promtool test rules`): BackendDown, ModelServerDown,
 HighErrorRate, SlowRecommendations, ModelErrors, SearchUnavailable, ReplayBatchRejected, DataDriftDetected,
-OnlineHitRateLow, ReplayNotRunning, BackupStale, HostMemoryHigh, HostDiskAlmostFull.
+OnlineHitRateLow, ReplayNotRunning, BackupStale, FeatureStoreUnavailable, FeaturesBehindReplay, HostMemoryHigh, HostDiskAlmostFull.
 Alerts labelled `action=retrain` trigger retraining (Phase 8b).
 
 ```bash
@@ -208,7 +208,7 @@ pytest, flake8 and pytest-cov into the active env.
 | Command | What it checks |
 |---|---|
 | `make lint` | flake8 over all Python code |
-| `make test` | 194 tests with line coverage (minimum 85%, `reports/ci/coverage.json`): pipeline stages, retrain triggers, the canary start / promote / rollback / crash-cleanup flows against a real MLflow registry, encryption + tamper detection + backup/restore, search, backend API incl. privacy rules, and **UI smoke tests** that render every Streamlit page signed in and out (Streamlit AppTest + a fake backend) |
+| `make test` | 218 tests with line coverage (minimum 85%, `reports/ci/coverage.json`): pipeline stages, retrain triggers, the canary start / promote / rollback / crash-cleanup flows against a real MLflow registry, encryption + tamper detection + backup/restore, the feature store (exact feature values, online/offline skew, weekly pushes), search, backend API incl. privacy rules, and **UI smoke tests** that render every Streamlit page signed in and out (Streamlit AppTest + a fake backend) |
 | `make configs` | params.yaml / dvc.yaml, Prometheus + Alertmanager configs and alert-rule unit tests (promtool/amtool in Docker), docker-compose.yml, Grafana JSON |
 | `make dags` | the Airflow DAG file imports cleanly in the `cinematch-airflow` env |
 | `make pipeline-check` | **every DVC stage end to end** on a tiny synthetic dataset in a throwaway folder (MLflow -> SQLite, Qdrant in memory, test embedder), then a second `dvc repro` that must do nothing |
@@ -271,6 +271,51 @@ is rebuilt from data rather than backed up. Models v1/v2 were trained before Pha
 their factors stay plaintext in the MLflow store and the DVC cache (kept for rollback and
 reproducibility). Losing the keyring means encrypted models and
 backups can't be opened - retrain and take a new backup.
+
+## Feature store (Phase 2)
+
+User and movie features are defined **once** (`cinematch.features.compute`) and served by
+[Feast](https://feast.dev) 0.67, all local: Parquet files are the offline store (training),
+SQLite is the online store (serving), and the registry is a file.
+
+```
+training_ratings + movies --features--> data/features/*.parquet --feature_store--> Feast online store
+        weekly replay (each accepted week) --push-week--> online store          (data/feature_store/)
+```
+
+| Feature view | Entity | Features |
+|---|---|---|
+| `user_stats` | `userId` | ratings, mean, spread, share liked (>= 4), days active, ratings in the last 4 weeks, top 3 genres |
+| `movie_stats` | `movieId` | ratings, mean, Bayesian mean (shrunk to the global mean, prior 50), share liked, ratings in the last 4 weeks, popularity rank |
+
+Feature services: `user_profile`, `movie_card` (what the app reads) and `recommender_v1`
+(both views, for a future re-ranker). Definitions: `feature_repo/definitions.py`.
+
+- **`features` stage** computes the snapshot "as of" the end of the training data (the end of
+  `retrain.through_week`, else `data.cutoff_date`) with numpy (no Spark; for 25M ratings
+  about 10 s and a 1.6 GB peak); `event_timestamp` = that moment, so historical lookups are point-in-time correct.
+- **`feature_store` stage** runs `feast apply`, materializes the snapshot into the online store
+  and immediately runs a **skew check**: for 500 sampled users and 500 movies the online values
+  must equal the offline values exactly, otherwise the stage (and the pipeline) fails. Only then
+  are weeks replayed after the snapshot re-applied (about a minute in total at full size).
+- **Freshness:** every accepted replay week recomputes the features as of that week and writes
+  the changed users and all movies to the online store, then reads a sample back and compares
+  it with what it computed, so the app sees new, verified activity without a retrain. The push is idempotent and never fails the replay; `cinematch_features_lag_weeks`
+  and the **FeaturesBehindReplay** alert show when the online store falls behind.
+- **Serving:** the backend reads through the Feast SDK in-process (about +90 MB, a few ms per
+  lookup; a separate `feast serve` container would use ~400 MB on this laptop). Movie
+  responses get `bayes_rating`, `ratings_recent` and `popularity_rank`; `GET
+  /users/{id}/features` returns a profile's stats (app profiles: computed from their app
+  ratings with the same definitions, via an identical copy kept in sync by a test). If Feast is
+  unavailable, these fields are simply empty, `cinematch_feature_store_up` drops to 0 and
+  **FeatureStoreUnavailable** fires; recommendations are unaffected.
+
+```bash
+make features                       # dvc repro feature_store (features + online store + skew check)
+make features-status                # snapshot date, last weekly push, lag, last skew check
+make features-push WEEK=2019-03-18  # re-push one replayed week by hand
+make features-rebuild               # reload the online store after deleting data/feature_store/
+```
 
 ## Data sources
 

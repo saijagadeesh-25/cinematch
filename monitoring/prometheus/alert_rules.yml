@@ -55,6 +55,22 @@ groups:
           summary: "Semantic movie search is unavailable"
           description: "Qdrant is down, the 'movies' alias is missing or the index was built with another embedding model. Recommendations are not affected."
 
+      - alert: FeatureStoreUnavailable
+        expr: cinematch_feature_store_up == 0
+        for: 10m
+        labels: {severity: warning, component: features}
+        annotations:
+          summary: "The Feast online feature store is unavailable"
+          description: "The backend cannot read data/feature_store/ (run `dvc repro feature_store`). Recommendations still work; movie and profile stats are missing."
+
+      - alert: FeaturesBehindReplay
+        expr: cinematch_features_lag_weeks > 0
+        for: 10m
+        labels: {severity: warning, component: features}
+        annotations:
+          summary: "Online features lag behind the replayed weeks"
+          description: "A weekly replay could not push fresh features to the Feast online store; serving uses stale user/movie stats. See the replay log, then `python -m cinematch.features.store push-week <week>`."
+
   - name: cinematch-data-and-model
     rules:
       - alert: ReplayBatchRejected

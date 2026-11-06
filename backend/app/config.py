@@ -47,6 +47,8 @@ class Settings:
     repo_dir: Path = field(default_factory=lambda: Path(_env("REPO_DIR", ".")))
     serving_dir: Path = field(default_factory=lambda: Path(_env("SERVING_DIR", "data/serving")))
     app_db: Path = field(default_factory=lambda: Path(_env("APP_DB", "data/app/app.db")))
+    # Feast repo (Phase 2); registry + online store sit next to it in data/feature_store/
+    feature_repo: str = field(default_factory=lambda: _env("FEATURE_REPO", ""))
 
     default_k: int = field(default_factory=lambda: int(_env("DEFAULT_K", "10")))
     max_k: int = field(default_factory=lambda: int(_env("MAX_K", "50")))
@@ -61,6 +63,10 @@ class Settings:
     @property
     def reports_dir(self) -> Path:
         return self.repo_dir / "reports"
+
+    @property
+    def feature_repo_dir(self) -> Path:
+        return Path(self.feature_repo) if self.feature_repo else self.repo_dir / "feature_repo"
 
     @property
     def monitoring_dir(self) -> Path:

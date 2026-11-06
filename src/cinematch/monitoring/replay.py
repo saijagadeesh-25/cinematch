@@ -8,7 +8,10 @@ For the next not-yet-replayed week in data/replay/ (ratings after the training c
   3. hit-rate   for a sample of users active this week, ask the *live backend* for
                 their top-10 (as it was before the week) and check whether it contains
                 a movie they then rated >= 4  ->  online hit-rate@10, per segment/variant
-  4. publish    push all numbers to the Prometheus Pushgateway (-> Grafana, alerts) and
+  4. features   push the week's fresh user/movie features to the Feast online store
+                (Phase 2); a failure is recorded, not fatal - the FeaturesBehindReplay
+                alert fires while the online store lags behind the replay
+  5. publish    push all numbers to the Prometheus Pushgateway (-> Grafana, alerts) and
                 append them to monitoring_state/replay_history.jsonl (-> pipeline console)
 
 Runs on the host (pandas + REST, no Spark). Exit code 1 if anything fails, so the
@@ -185,6 +188,21 @@ def online_hit_rate(
 
 
 # ------------------------------------------------------------------ 4. publish
+def push_features(params: dict[str, Any], week: str) -> dict[str, Any] | None:
+    """Fresh features for the online store; never fails the replay."""
+    if not (params.get("features") or {}).get("push_on_replay", True):
+        return None
+    from cinematch.features import store
+
+    try:
+        info = store.push_week(params, week)
+    except Exception as exc:  # noqa: BLE001 - recorded + alerted, the replay itself is fine
+        log.error("could not push week %s features to the online store: %s", week, exc)
+        info = {"week": week, "error": str(exc)[:500]}
+    info["lag_weeks"] = store.online_lag_weeks(params)
+    return info
+
+
 def push_metrics(record: dict[str, Any], gateway: str) -> None:
     reg = CollectorRegistry()
     g = lambda name, doc, labels=(): Gauge(name, doc, labels, registry=reg)  # noqa: E731
@@ -201,6 +219,8 @@ def push_metrics(record: dict[str, Any], gateway: str) -> None:
     hr_users = g(
         "cinematch_online_hit_rate_users", "Users behind each hit-rate", ["segment", "variant"]
     )
+    lag = g("cinematch_features_lag_weeks",
+            "Replayed weeks not yet in the Feast online store (0 = in sync)")  # fmt: skip
 
     week_idx.set(record["week_index"])
     rows.set(record["batch_ratings"])
@@ -215,6 +235,8 @@ def push_metrics(record: dict[str, Any], gateway: str) -> None:
     share.labels("new_users").set(d["new_user_share"])
     share.labels("new_movies").set(d["new_movie_share"])
     shift.set(d["mean_rating_shift"])
+    if record.get("features") is not None:
+        lag.set(record["features"].get("lag_weeks", 0))
     for key, value in record["online"]["hit_rate"].items():
         segment, variant = key.split("|")
         hr.labels(segment, variant).set(value)
@@ -265,13 +287,14 @@ def replay_week(params: dict[str, Any], week: str, push: bool = True) -> dict[st
         "finished_at_unix": time.time(),
     }
     sdir.mkdir(parents=True, exist_ok=True)
-    with open(sdir / "replay_history.jsonl", "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(record) + "\n")
     if validation["passed"]:
         state = load_state(params)
         state["replayed"] = sorted(set(state["replayed"]) | {week})
         state["last_week"] = week
         save_state(params, state)
+        record["features"] = push_features(params, week)
+    with open(sdir / "replay_history.jsonl", "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(record) + "\n")
     if push:
         push_metrics(record, mcfg["pushgateway_url"])
 

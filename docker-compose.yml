@@ -113,9 +113,11 @@ services:
       REPO_DIR: /repo
       SERVING_DIR: /repo/data/serving
       APP_DB: /appdata/app.db
+      FEATURE_REPO: /repo/feature_repo   # Feast online store, read-only (Phase 2)
+      FEAST_USAGE: "False"               # no telemetry
       CORS_ORIGINS: http://localhost:8501,http://127.0.0.1:8501
     volumes:
-      - ./:/repo:ro                 # pipeline outputs: data/serving, reports/, dvc.yaml
+      - ./:/repo:ro                 # pipeline outputs: data/serving, data/feature_store, reports/
       - ./data/app:/appdata         # the app's SQLite database (profiles, ratings)
     ports:
       - "127.0.0.1:8000:8000"

@@ -139,6 +139,39 @@ stages:
       - reports/register.json:
           cache: false
 
+  features:
+    cmd: python -m cinematch.features.build --params params.yaml
+    deps:
+      - src/cinematch/features/compute.py
+      - src/cinematch/features/build.py
+      - data/processed/training_ratings.parquet
+      - data/processed/movies.parquet
+    params:
+      - data.cutoff_date
+      - retrain.through_week
+      - features.recent_days
+      - features.top_genres
+      - features.bayes_prior_weight
+      - features.liked_threshold
+    outs:
+      - data/features
+    metrics:
+      - reports/features_metrics.json:
+          cache: false
+
+  feature_store:
+    cmd: python -m cinematch.features.store apply --params params.yaml
+    deps:
+      - src/cinematch/features/store.py
+      - feature_repo/definitions.py
+      - feature_repo/feature_store.yaml
+      - data/features
+    params:
+      - features.skew_sample
+    metrics:
+      - reports/feature_store.json:
+          cache: false
+
   serving_store:
     cmd: python -m cinematch.serving_store.build --params params.yaml
     deps:

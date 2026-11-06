@@ -1,0 +1,13 @@
+# Feast configuration - everything local, no cloud (Phase 2).
+# Paths are relative to this folder. The offline store is the Parquet written by the
+# `features` DVC stage; the registry and the online store live in data/feature_store/
+# (not tracked by git or DVC: they are rebuilt by the `feature_store` stage).
+project: cinematch
+provider: local
+registry: ../data/feature_store/registry.db
+online_store:
+  type: sqlite
+  path: ../data/feature_store/online.db
+offline_store:
+  type: file
+entity_key_serialization_version: 3

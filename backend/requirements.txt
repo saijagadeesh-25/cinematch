@@ -6,6 +6,7 @@ pandas==2.3.3
 pyarrow
 numpy
 pyyaml
-prometheus-client==0.26.0
+prometheus-client==0.24.1   # feast 0.67 needs <0.25 (Phase 2)
+feast==0.67.0               # reads the online feature store (Phase 2)
 qdrant-client==1.19.0
 fastembed==0.8.1

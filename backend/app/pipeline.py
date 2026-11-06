@@ -32,6 +32,8 @@ STAGE_REPORTS: dict[str, tuple[str, str | None]] = {
     "export_model": ("export_metrics.json", None),
     "sanity_gate": ("gate_metrics.json", "passed"),
     "register": ("register.json", None),
+    "features": ("features_metrics.json", None),
+    "feature_store": ("feature_store.json", "passed"),
     "serving_store": ("serving_store_metrics.json", None),
     "embed_movies": ("embed_metrics.json", "passed"),
     "search_index": ("search_index.json", None),
@@ -81,6 +83,26 @@ def retraining(settings: Settings, limit: int = 20) -> dict[str, Any]:
         "canary": canary or {"active": False},
         "decisions": decisions,
         "canaries": canaries,
+    }
+
+
+def feature_store(settings: Settings) -> dict[str, Any]:
+    """Phase 2: what the feature_store stage and the weekly pushes recorded."""
+    mon = settings.monitoring_dir
+    replayed = sorted((_read_json(mon / "replay_state.json") or {}).get("replayed", []))
+    push = _read_json(mon / "feature_online.json")
+    offline = _read_json(settings.reports_dir / "features_metrics.json")
+    # same rule as cinematch.features.store.online_lag_weeks: weeks starting at or after the
+    # snapshot moment that the online store has not received yet
+    snapshot = (offline or {}).get("as_of", "")[:10]
+    last = (push or {}).get("last_pushed_week", "")
+    lag = sum(1 for w in replayed if w >= snapshot and w > last) if snapshot else 0
+    return {
+        "offline": offline,
+        "apply": _read_json(settings.reports_dir / "feature_store.json"),
+        "last_push": push,
+        "last_replayed_week": replayed[-1] if replayed else None,
+        "lag_weeks": lag,
     }
 
 

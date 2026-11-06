@@ -33,6 +33,10 @@ class Movie(BaseModel):
     poster_url: str | None = None
     n_ratings: int = 0
     avg_rating: float | None = None
+    # from the Feast online store (Phase 2) - refreshed every replayed week; None if absent
+    bayes_rating: float | None = Field(None, description="rating shrunk towards the average")
+    ratings_recent: int | None = Field(None, description="ratings in the last 4 weeks")
+    popularity_rank: int | None = Field(None, description="1 = most rated movie")
 
 
 class MovieList(BaseModel):
@@ -141,12 +145,29 @@ class SemanticSearchResponse(BaseModel):
     took_ms: float
 
 
+class UserFeatures(BaseModel):
+    """A profile's taste and activity, from the feature store (Phase 2)."""
+
+    user_id: int
+    source: Literal["feature_store", "computed", "unavailable"] = Field(
+        description="feature_store: Feast online store (MovieLens users); computed: from the "
+        "profile's app ratings with the same definitions; unavailable: no data")
+    n_ratings: int | None = None
+    mean_rating: float | None = None
+    rating_std: float | None = None
+    liked_share: float | None = None
+    days_active: int | None = None
+    ratings_recent: int | None = None
+    top_genres: list[str] = []
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok", "degraded"]
     model_server: bool
     canary_model_server: bool | None = None
     mlflow: bool
     search: bool = False
+    feature_store: bool = False
     catalogue_movies: int
     history_users: int
 

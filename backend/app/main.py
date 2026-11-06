@@ -30,11 +30,13 @@ from app.errors import (
     NotFoundError,
     TooManyAttemptsError,
 )
+from app.features import FeatureClient
 from app.metrics import (
     ALERTS_RECEIVED,
     APP_USERS,
     BUILD,
     CATALOGUE_SIZE,
+    FEATURE_STORE_UP,
     HTTP_LATENCY,
     HTTP_REQUESTS,
     LOGINS,
@@ -61,6 +63,7 @@ from app.schemas import (
     StatelessRecommendationRequest,
     User,
     UserCreate,
+    UserFeatures,
 )
 from app.search import SemanticSearch
 from app.service import RecommenderService
@@ -78,6 +81,7 @@ def create_app(
     settings: Settings | None = None,
     model_client: ModelClient | None = None,
     search: SemanticSearch | None = None,
+    features: FeatureClient | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
 
@@ -87,7 +91,8 @@ def create_app(
         history = UserHistory(settings.serving_dir)
         store = AppStore(settings.app_db)
         model = model_client or ModelClient(settings)
-        app.state.service = RecommenderService(catalog, history, store, model)
+        feature_client = features or FeatureClient(settings.feature_repo_dir)
+        app.state.service = RecommenderService(catalog, history, store, model, feature_client)
         app.state.mlflow = pipeline.MlflowInfo(settings)
         app.state.search = search or SemanticSearch(settings)
         CATALOGUE_SIZE.set(len(catalog))
@@ -173,6 +178,7 @@ def create_app(
             canary_model_server=canary,
             mlflow=request.app.state.mlflow.ping(),
             search=request.app.state.search.ping(),
+            feature_store=s.features.ping() if s.features else False,
             catalogue_movies=len(s.catalog),
             history_users=len(s.history),
         )
@@ -185,6 +191,8 @@ def create_app(
         if settings.canary_model_url:
             MODEL_SERVER_UP.labels("canary").set(1 if model.ping("canary") else 0)
         SEARCH_UP.set(1 if request.app.state.search.ping() else 0)
+        features = svc(request).features
+        FEATURE_STORE_UP.set(1 if features and features.ping() else 0)
         return Response(generate_latest(REGISTRY), media_type=CONTENT_TYPE_LATEST)
 
     @app.post("/alerts/webhook", status_code=204, tags=["ops"])
@@ -207,12 +215,13 @@ def create_app(
         limit: int = Query(20, ge=1, le=100),
     ):
         items, total = svc(request).catalog.search(q, limit, genre)
-        return MovieList(items=items, total=total)
+        return MovieList(items=svc(request).with_features(items), total=total)
 
     def _hits(request: Request, hits: list[tuple[int, float]]) -> list[SearchHit]:
         movies = svc(request).catalog.many([m for m, _ in hits])
-        return [SearchHit(**movies[m].model_dump(), score=round(s, 4)) for m, s in hits
-                if m in movies]  # fmt: skip
+        return svc(request).with_features(
+            [SearchHit(**movies[m].model_dump(), score=round(s, 4)) for m, s in hits
+             if m in movies])  # fmt: skip
 
     @app.get("/movies/semantic-search", response_model=SemanticSearchResponse, tags=["movies"],
              responses=ERRORS)  # fmt: skip
@@ -235,7 +244,7 @@ def create_app(
 
     @app.get("/movies/popular", response_model=MovieList, tags=["movies"])
     def popular_movies(request: Request, limit: int = Query(20, ge=1, le=100)):
-        items = svc(request).catalog.popular(limit)
+        items = svc(request).with_features(svc(request).catalog.popular(limit))
         return MovieList(items=items, total=len(items))
 
     @app.get("/movies/genres", response_model=list[str], tags=["movies"])
@@ -247,7 +256,7 @@ def create_app(
         movie = svc(request).catalog.get(movie_id)
         if movie is None:
             raise NotFoundError(f"movie {movie_id} not found")
-        return movie
+        return svc(request).with_features([movie])[0]
 
     @app.get("/movies/{movie_id}/similar", response_model=SemanticSearchResponse,
              tags=["movies"], responses=ERRORS)  # fmt: skip
@@ -348,6 +357,14 @@ def create_app(
         authorize(request, user_id)
         return user_record(request, user_id)
 
+    @app.get("/users/{user_id}/features", response_model=UserFeatures, tags=["users"],
+             responses=ERRORS)  # fmt: skip
+    def user_features(request: Request, user_id: int):
+        """Taste and activity stats: Feast online store for MovieLens users, computed from
+        the app ratings (same definitions) for app profiles."""
+        authorize(request, user_id)
+        return svc(request).user_features(user_id)
+
     @app.get("/users/{user_id}/ratings", response_model=RatingList, tags=["users"],
              responses=ERRORS)  # fmt: skip
     def list_ratings(request: Request, user_id: int):
@@ -422,6 +439,14 @@ def create_app(
     def pipeline_alerts():
         """Alerts currently active in Alertmanager."""
         return pipeline.active_alerts(settings)
+
+    @app.get("/pipeline/features", tags=["pipeline"])
+    def pipeline_features(request: Request):
+        """Feature store: offline snapshot, last weekly push, skew check, lag."""
+        features = svc(request).features
+        return {**pipeline.feature_store(settings),
+                "online_available": bool(features and features.ping()),
+                "error": features.error if features else None}  # fmt: skip
 
     @app.get("/pipeline/retraining", tags=["pipeline"])
     def pipeline_retraining(limit: int = Query(20, ge=1, le=200)):

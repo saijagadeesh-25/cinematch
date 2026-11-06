@@ -468,3 +468,70 @@ stages:
       hash: md5
       md5: 7faa48db7ff2dddcd565e7fb5b61e6f4
       size: 249
+  features:
+    cmd: python -m cinematch.features.build --params params.yaml
+    deps:
+    - path: data/processed/movies.parquet
+      hash: md5
+      md5: 0f6c147d865f485afc31b91d3666dd42.dir
+      size: 13553108
+      nfiles: 4
+    - path: data/processed/training_ratings.parquet
+      hash: md5
+      md5: f95f7113cd9dd04f635d80b489d200a4.dir
+      size: 202612122
+      nfiles: 5
+    - path: src/cinematch/features/build.py
+      hash: md5
+      md5: d0b5c4e74c42ef480f7e4c09a202664d
+      size: 7003
+    - path: src/cinematch/features/compute.py
+      hash: md5
+      md5: a6e576f8ae9fc5edff5df6d4658e448b
+      size: 9173
+    params:
+      params.yaml:
+        data.cutoff_date: '2019-01-01'
+        features.bayes_prior_weight: 50
+        features.liked_threshold: 4.0
+        features.recent_days: 28
+        features.top_genres: 3
+        retrain.through_week: '2019-03-11'
+    outs:
+    - path: data/features
+      hash: md5
+      md5: 0c4ee5daf54296f4608c0bab9c45532a.dir
+      size: 3624834
+      nfiles: 2
+    - path: reports/features_metrics.json
+      hash: md5
+      md5: e130a36848d1f5cca439c36ea97f0ded
+      size: 229
+  feature_store:
+    cmd: python -m cinematch.features.store apply --params params.yaml
+    deps:
+    - path: data/features
+      hash: md5
+      md5: 0c4ee5daf54296f4608c0bab9c45532a.dir
+      size: 3624834
+      nfiles: 2
+    - path: feature_repo/definitions.py
+      hash: md5
+      md5: 1267bc0bd25a180a65ad2afc5da4f84f
+      size: 2785
+    - path: feature_repo/feature_store.yaml
+      hash: md5
+      md5: 93f90084a928dc62450c6ebb81388dd3
+      size: 523
+    - path: src/cinematch/features/store.py
+      hash: md5
+      md5: 555c48e23d38eb4f1c8c41bd5bc782a0
+      size: 13497
+    params:
+      params.yaml:
+        features.skew_sample: 500
+    outs:
+    - path: reports/feature_store.json
+      hash: md5
+      md5: 94e3681cbbd2defe2a2749772f020a36
+      size: 693

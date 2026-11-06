@@ -86,8 +86,10 @@ def card_html(movie: dict, rank: int | None = None, score: float | None = None,
         chips += f'<span class="cm-badge cm-mine">you: {my_rating:g}★</span>'
     meta = ""
     if movie.get("avg_rating"):
+        recent = movie.get("ratings_recent") or 0  # Feast online store (Phase 2)
+        trend = f" · 🔥 {recent:,} in the last 4 weeks" if recent else ""
         meta = (f'<div class="cm-meta">avg {movie["avg_rating"]:.1f}★ · '
-                f'{movie.get("n_ratings", 0):,} ratings</div>')  # fmt: skip
+                f'{movie.get("n_ratings", 0):,} ratings{trend}</div>')  # fmt: skip
     overview = html.escape(movie.get("overview") or "No description available.")
     return (f'<div class="cm-card">{poster_html(movie)}<div class="cm-body">'
             f'<div class="cm-title">{rank_html}{title}</div>'

@@ -26,7 +26,8 @@ PAGES = ["🎯 Recommendations", "🔎 Discover", "⭐ Rate movies", "📋 My ra
 MOVIES = [
     {"movie_id": m, "title": t, "year": y, "genres": g, "overview": o,
      "poster_url": "https://image.tmdb.org/t/p/w342/x.jpg" if m == 1 else None,
-     "n_ratings": 100 - m, "avg_rating": 4.0}
+     "n_ratings": 100 - m, "avg_rating": 4.0,
+     "ratings_recent": 12 if m == 2 else None}  # Feast online store (Phase 2)
     for m, t, y, g, o in [
         (1, "Toy Story", 1995, ["Animation"], "Toys come alive."),
         (2, "Heat", 1995, ["Crime"], "A heist goes wrong."),
@@ -98,13 +99,18 @@ class FakeBackend:
             return self.user(owner)
         if path == "/users/examples":
             return [42]
-        m = re.fullmatch(r"/users/(\d+)(/ratings|/recommendations)?(?:/(\d+))?", path)
+        m = re.fullmatch(r"/users/(\d+)(/ratings|/recommendations|/features)?(?:/(\d+))?", path)
         if m:
             uid, sub = int(m.group(1)), m.group(2)
             if owner != uid:  # app profiles are private, exactly like the backend
                 raise ApiError("please sign in", 401, "auth_required")
             if sub is None:
                 return self.user(uid)
+            if sub == "/features":
+                n = len(self.ratings[uid])
+                return {"user_id": uid, "source": "computed" if n else "unavailable",
+                        "n_ratings": n or None, "mean_rating": 4.0 if n else None,
+                        "liked_share": 0.5 if n else None, "top_genres": ["Animation"] if n else []}
             if sub == "/ratings" and method == "GET":
                 return {"user_id": uid, "items": [
                     {"movie_id": k, "rating": v, "title": "Toy Story", "rated_at": None}
@@ -125,6 +131,14 @@ class FakeBackend:
             return {"available": False, "error": "mlflow down (test)"}
         if path == "/pipeline/monitoring":
             return {"available": False, "weeks": []}
+        if path == "/pipeline/features":
+            return {"online_available": True, "error": None,
+                    "offline": {"as_of": "2019-03-18T00:00:00+00:00", "users": 2, "movies": 3},
+                    "last_push": {"last_pushed_week": "2019-03-18"},
+                    "last_replayed_week": "2019-03-18",
+                    "lag_weeks": 0,
+                    "apply": {"passed": True, "skew": {"mismatches": 0,
+                              "user_stats": {"checked": 2}, "movie_stats": {"checked": 3}}}}
         if path == "/pipeline/alerts":
             return {"available": True, "alerts": []}
         if path == "/pipeline/retraining":
@@ -244,6 +258,30 @@ def test_rating_a_movie_updates_my_ratings(backend):
     no_crash(at)
     assert backend.ratings[10000001] == {1: 4.0}
     assert "you: 4★" in texts(at)
+
+
+def test_taste_line_from_the_feature_store_after_rating(backend):
+    at = sign_in(app(), 10000001, "1357")
+    captions = "\n".join(c.value for c in at.sidebar.caption)
+    assert "top genres" not in captions  # no ratings yet -> no taste line, no error
+    at = go(at, "⭐ Rate movies")
+    next(b for b in at.button if b.label == "Save rating").click().run()
+    no_crash(at)
+    captions = "\n".join(c.value for c in at.sidebar.caption)
+    assert "Avg rating 4.0★ · 50% liked · top genres: Animation" in captions
+    assert ("GET", "/users/10000001/features") in [(m, p) for m, p, _ in backend.calls]
+
+
+def test_cards_show_recent_activity_and_console_shows_feature_store(backend):
+    at = go(app(), "🔎 Discover")
+    at.text_input(key="discover_q").set_value("a heist that goes wrong").run()
+    no_crash(at)
+    assert "🔥 12 in the last 4 weeks" in texts(at)
+    at = go(app(), "🛠️ Pipeline console")
+    no_crash(at)
+    metrics = {m.label: m.value for m in at.metric}
+    assert metrics["Training snapshot"] == "2019-03-18" and metrics["Skew check"] == "passed"
+    assert metrics["In sync with replay"] == "yes"
 
 
 def test_discover_search_and_more_like_this(backend):

@@ -136,3 +136,37 @@ tests:
             exp_annotations:
               summary: "No verified encrypted backup for more than 36 hours"
               description: "The daily cinematch_backup DAG has not produced a verified backup. Check the DAG run and `make backup`."
+
+  - name: feature store down for 10 minutes fires
+    interval: 1m
+    input_series:
+      - series: 'cinematch_feature_store_up{job="backend"}'
+        values: '1 0x15'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: FeatureStoreUnavailable
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: FeatureStoreUnavailable
+        exp_alerts:
+          - exp_labels: {severity: warning, component: features, job: backend}
+            exp_annotations:
+              summary: "The Feast online feature store is unavailable"
+              description: "The backend cannot read data/feature_store/ (run `dvc repro feature_store`). Recommendations still work; movie and profile stats are missing."
+
+  - name: online features one week behind the replay fires, in sync does not
+    interval: 1m
+    input_series:
+      - series: 'cinematch_features_lag_weeks{job="cinematch_replay"}'
+        values: '0x5 1x15'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: FeaturesBehindReplay
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: FeaturesBehindReplay
+        exp_alerts:
+          - exp_labels: {severity: warning, component: features, job: cinematch_replay}
+            exp_annotations:
+              summary: "Online features lag behind the replayed weeks"
+              description: "A weekly replay could not push fresh features to the Feast online store; serving uses stale user/movie stats. See the replay log, then `python -m cinematch.features.store push-week <week>`."

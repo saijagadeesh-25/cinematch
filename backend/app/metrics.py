@@ -73,3 +73,21 @@ ALERTS_RECEIVED = Counter(
     ["alertname", "status"],
     registry=REGISTRY,
 )
+FEATURE_LOOKUPS = Counter(
+    "cinematch_feature_lookups_total",
+    "Online feature lookups by entity view and outcome (hit, miss, error, unavailable)",
+    ["view", "outcome"],
+    registry=REGISTRY,
+)
+FEATURE_LATENCY = Histogram(
+    "cinematch_feature_lookup_seconds",
+    "Latency of Feast online-store lookups",
+    ["view"],
+    buckets=(0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25),
+    registry=REGISTRY,
+)
+FEATURE_STORE_UP = Gauge(
+    "cinematch_feature_store_up",
+    "1 if the Feast online store was usable at the last scrape",
+    registry=REGISTRY,
+)

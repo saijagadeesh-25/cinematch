@@ -9,7 +9,8 @@ export DVC_PAGER ?= cat
 .DEFAULT_GOAL := help
 .PHONY: help dev-deps hooks unhooks lint test configs dags pipeline-check ci ci-fast \
         up down status repro replay keys keys-rotate keys-check need-keys \
-        backup backup-verify backup-list restore
+        backup backup-verify backup-list restore features features-rebuild features-status \
+        features-push
 
 help:  ## list the commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -92,3 +93,17 @@ backup-list:  ## list the backups
 
 restore:  ## restore the newest backup into restore/<name>/ (live data is not touched)
 	$(PY) -m cinematch.security.backup restore latest
+
+# ------------------------------------------------------------------ feature store (Phase 2)
+features:  ## build the offline features and load the Feast online store (if out of date)
+	$(PY) -m dvc repro feature_store
+
+features-rebuild:  ## reload the online store even if DVC says up to date (e.g. after deleting it)
+	$(PY) -m dvc repro --force --single-item feature_store
+
+features-status:  ## snapshot date, last weekly push, lag behind the replay, last skew check
+	$(PY) -m cinematch.features.store status
+
+features-push:  ## push one replayed week to the online store: make features-push WEEK=2019-03-18
+	@test -n "$(WEEK)" || { echo "usage: make features-push WEEK=YYYY-MM-DD"; exit 1; }
+	$(PY) -m cinematch.features.store push-week $(WEEK)

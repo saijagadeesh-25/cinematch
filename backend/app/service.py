@@ -8,12 +8,17 @@ app profile with no ratings      -> popularity
 
 from __future__ import annotations
 
+from typing import TypeVar
+
 from app.catalog import Catalog, UserHistory
 from app.errors import NotFoundError
+from app.features import FeatureClient, live_user_features
 from app.metrics import RECOMMENDATIONS
 from app.model_client import ModelClient
-from app.schemas import RecommendationResponse, RecommendedMovie
+from app.schemas import Movie, RecommendationResponse, RecommendedMovie, UserFeatures
 from app.store import AppStore
+
+M = TypeVar("M", bound=Movie)
 
 EXPLANATIONS = {
     "als": "Personalised from your full rating history.",
@@ -23,11 +28,13 @@ EXPLANATIONS = {
 
 
 class RecommenderService:
-    def __init__(self, catalog: Catalog, history: UserHistory, store: AppStore, model: ModelClient):
+    def __init__(self, catalog: Catalog, history: UserHistory, store: AppStore, model: ModelClient,
+                 features: FeatureClient | None = None):  # fmt: skip
         self.catalog = catalog
         self.history = history
         self.store = store
         self.model = model
+        self.features = features
 
     def user_exists(self, user_id: int) -> bool:
         if AppStore.is_app_user(user_id):
@@ -64,6 +71,7 @@ class RecommenderService:
             if movie is None:  # model knows a movie the catalogue doesn't - skip, don't crash
                 continue
             items.append(RecommendedMovie(**movie.model_dump(), rank=rank, score=round(score, 4)))
+        items = self.with_features(items)
         RECOMMENDATIONS.labels(answer.strategy, answer.variant).inc()
         return RecommendationResponse(
             user_id=user_id,
@@ -73,6 +81,34 @@ class RecommenderService:
             model_variant=answer.variant,
             items=items,
         )
+
+    # ------------------------------------------------------------ features (Phase 2)
+
+    def with_features(self, movies: list[M]) -> list[M]:
+        """Movies with their online features filled in (one batched lookup)."""
+        if not self.features or not movies:
+            return movies
+        found = self.features.movies([m.movie_id for m in movies])
+        return [m.model_copy(update={
+            "bayes_rating": f["movie_bayes_rating"],
+            "ratings_recent": f["movie_ratings_recent"],
+            "popularity_rank": f["movie_popularity_rank"],
+        }) if (f := found.get(m.movie_id)) else m for m in movies]  # fmt: skip
+
+    def user_features(self, user_id: int) -> UserFeatures:
+        self.require_user(user_id)
+        if AppStore.is_app_user(user_id):
+            ratings = self.store.ratings(user_id)
+            movies = self.catalog.many([r["movie_id"] for r in ratings])
+            values = live_user_features(ratings, {m: mv.genres for m, mv in movies.items()})
+            source = "computed"
+        else:
+            values = self.features.user(user_id) if self.features else None
+            source = "feature_store"
+        if values is None:
+            return UserFeatures(user_id=user_id, source="unavailable")
+        return UserFeatures(user_id=user_id, source=source,
+                            **{k.removeprefix("user_"): v for k, v in values.items()})
 
 
 def _explain(strategy: str, n: int) -> str:

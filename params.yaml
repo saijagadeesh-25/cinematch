@@ -61,6 +61,16 @@ grid:                           # every list is a search axis overriding als:
 serving_store:                  # files the FastAPI backend loads (own section: no other stage reruns)
   dir: data/serving
 
+features:                       # Phase 2 - Feast feature store (cinematch.features)
+  dir: data/features            # offline store: user/movie feature Parquet (DVC)
+  repo: feature_repo            # Feast definitions; registry + online SQLite in data/feature_store/
+  recent_days: 28               # window of user_/movie_ratings_recent
+  top_genres: 3                 # length of user_top_genres
+  bayes_prior_weight: 50        # movie_bayes_rating: ratings worth of "average" prior
+  liked_threshold: 4.0          # a rating >= this counts as liked
+  skew_sample: 500              # users and movies compared online vs offline
+  push_on_replay: true          # weekly replay refreshes the online store
+
 serve:
   model_name: cinematch-recommender
   default_k: 10
