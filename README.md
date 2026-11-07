@@ -154,6 +154,7 @@ every task runs a command of this project in the `cinematch` env.
 | `cinematch_weekly` | on demand (`CINEMATCH_WEEKLY_SCHEDULE`, e.g. `@hourly`) | replay the next week -> decide -> trigger `cinematch_retrain` |
 | `cinematch_alert_watch` | every 5 min | a *new* Alertmanager alert labelled `action=retrain` -> trigger `cinematch_retrain` |
 | `cinematch_retrain` | triggered | `prepare` -> `dvc repro` -> `finish_retrain` -> `canary_start` -> `canary_traffic` -> `canary_evaluate` -> `promote` / `rollback` (+ `cleanup` teardown) |
+| `cinematch_revert_champion` | manual (params: `to_version`, `reason`) | put an older version back in production (default `previous_champion`) - same zero-downtime switch as a promotion |
 
 **When to retrain** (`retrain:` in params.yaml, `cinematch.retrain.triggers`): rating/genre PSI > 0.2,
 returning users' hit-rate@10 < 0.06, champion older than 8 replayed weeks, a firing retrain alert, or
@@ -177,6 +178,15 @@ challenger and the backend sends it 10% of traffic. After one replayed week the 
 All pass -> **promote**: traffic moves to the canary, `champion` alias -> challenger
 (old one -> `previous_champion`), model-server restarts, traffic moves back, canary removed.
 Any failure -> **rollback**: canary removed, champion untouched, version tagged `canary=rolled_back`.
+
+**Reverting the champion** (`make revert-champion [TO=3] [REASON=...]`, or the
+`cinematch_revert_champion` DAG): if a promoted model turns out bad later, an older version goes
+back into production with the same zero-downtime moves - the target is started on `model-canary`
+first (a version that cannot load fails here, before anything users depend on is touched), all
+traffic moves to it, the `champion` alias moves (old one -> `previous_champion`), `model-server`
+restarts, traffic moves back and the canary is removed. Any failure restores the old champion.
+It refuses while a canary or retrain is running, and refuses a version that failed its canary
+unless `--force`. Every revert is recorded in the canary history (shown in the console).
 The `cleanup` teardown runs even when a step crashes, so a canary is never left running.
 Results: Pipeline console, MLflow run `canary-vN`, `monitoring_state/canary_history.jsonl`.
 
@@ -212,7 +222,7 @@ pytest, flake8 and pytest-cov into the active env.
 | Command | What it checks |
 |---|---|
 | `make lint` | flake8 over all Python code |
-| `make test` | 225 tests with line coverage (minimum 85%, `reports/ci/coverage.json`): pipeline stages, retrain triggers, the canary start / promote / rollback / crash-cleanup flows against a real MLflow registry, encryption + tamper detection + backup/restore, the feature store (exact feature values, online/offline skew, weekly pushes), search, backend API incl. privacy rules, and **UI smoke tests** that render every Streamlit page signed in and out (Streamlit AppTest + a fake backend) |
+| `make test` | 228 tests with line coverage (minimum 85%, `reports/ci/coverage.json`): pipeline stages, retrain triggers, the canary start / promote / rollback / crash-cleanup flows against a real MLflow registry, encryption + tamper detection + backup/restore, the feature store (exact feature values, online/offline skew, weekly pushes), search, backend API incl. privacy rules, and **UI smoke tests** that render every Streamlit page signed in and out (Streamlit AppTest + a fake backend) |
 | `make configs` | params.yaml / dvc.yaml, Prometheus + Alertmanager configs and alert-rule unit tests (promtool/amtool in Docker), docker-compose.yml, Grafana JSON |
 | `make dags` | the Airflow DAG file imports cleanly in the `cinematch-airflow` env |
 | `make pipeline-check` | **every DVC stage end to end** on a tiny synthetic dataset in a throwaway folder (MLflow -> SQLite, Qdrant in memory, test embedder), then a second `dvc repro` that must do nothing |

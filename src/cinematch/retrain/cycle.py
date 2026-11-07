@@ -387,6 +387,83 @@ def cmd_rollback(ctx: Ctx, args) -> dict[str, Any]:
     return _finish(ctx, state, "rolled_back", reason)
 
 
+def _through_week_of(ctx: Ctx, client, name: str, version: str) -> str:
+    """Training data of an older version: from its canary record or registry tag."""
+    history = ctx.state_dir / "canary_history.jsonl"
+    if history.exists():
+        for line in reversed(history.read_text().splitlines()):
+            rec = json.loads(line)
+            if rec.get("outcome") == "promoted" and str(rec.get("challenger_version")) == version:
+                return rec.get("through_week") or ""
+    tag = (client.get_model_version(name, version).tags or {}).get("through_week", "")
+    return "" if tag == "cutoff" else tag  # "" = trained on the history before the cutoff
+
+
+def cmd_revert_champion(ctx: Ctx, args) -> dict[str, Any]:
+    """Put an older version back in production (default: previous_champion), without
+    downtime - the same moves as a canary promotion:
+      1. challenger alias -> target, start it on model-canary (a broken version fails here,
+         before anything that serves users is touched)
+      2. all traffic to the canary   3. champion alias -> target (old -> previous_champion)
+      4. restart model-server        5. traffic back, canary stopped
+    Any failure restores the old champion and leaves champion-only serving."""
+    from cinematch.serve.register import promote
+
+    if ctx.canary_state().get("active"):
+        raise RuntimeError("a canary is running - finish or roll it back first")
+    if triggers.is_running(ctx.retrain_state()):
+        raise RuntimeError("a retrain is running - wait for it to finish")
+    client, name = registry(ctx)
+    current = alias_version(client, name, "champion")
+    target = str(args.to) if args.to else alias_version(client, name, "previous_champion")
+    if not target:
+        raise RuntimeError("no previous_champion to go back to - pass --to VERSION")
+    if target == current:
+        raise RuntimeError(f"v{target} is already the champion")
+    tags = client.get_model_version(name, target).tags or {}  # raises if it doesn't exist
+    if tags.get("canary") == "rolled_back" and not args.force:
+        raise RuntimeError(f"v{target} failed its canary - pass --force to use it anyway")
+    reason = args.reason or "manual revert"
+    log.info("reverting champion v%s -> v%s (%s)", current, target, reason)
+
+    client.set_registered_model_alias(name, "challenger", target)
+    switched = False
+    try:
+        canary.start_canary_server()
+        canary.wait_for(ctx.ccfg["challenger_url"])
+        canary.set_backend_canary(ctx.ccfg["backend_url"], 1.0)
+        canary.wait_for(ctx.params["monitoring"]["backend_url"], "/health")
+        promote(ctx.params, target)
+        switched = True
+        canary.restart_champion_server()
+        canary.wait_for(ctx.ccfg["champion_url"])
+    except Exception:
+        log.error("revert to v%s failed - keeping v%s", target, current)
+        if switched:
+            promote(ctx.params, current)
+            canary.restart_champion_server()
+        raise
+    finally:  # whatever happened: traffic back on model-server, canary gone
+        canary.set_backend_canary("", 0.0)
+        canary.wait_for(ctx.params["monitoring"]["backend_url"], "/health")
+        canary.stop_canary_server()
+        drop_alias(client, name, "challenger")
+
+    record = {"outcome": "reverted", "reason": reason, "finished_at": _now(),
+              "challenger_version": target, "champion_version_before": current,
+              "champion_version_after": target,
+              "through_week": _through_week_of(ctx, client, name, target)}  # fmt: skip
+    append_jsonl(ctx.state_dir / "canary_history.jsonl", record)
+    save_json(ctx.canary_file, {"active": False, "last_outcome": "reverted",
+                                "finished_at": record["finished_at"],
+                                "challenger_version": target})  # fmt: skip
+    rstate = ctx.retrain_state()
+    rstate["champion_through_week"] = record["through_week"]
+    save_json(ctx.retrain_file, rstate)
+    log.info("champion is v%s again (was v%s)", target, current)
+    return record
+
+
 def cmd_cleanup(ctx: Ctx, args) -> dict[str, Any]:
     """Airflow teardown: whatever happened, leave champion-only serving behind."""
     out: dict[str, Any] = {"rolled_back": False}
@@ -419,6 +496,7 @@ COMMANDS = {
     "canary-evaluate": cmd_canary_evaluate,
     "promote": cmd_promote,
     "rollback": cmd_rollback,
+    "revert-champion": cmd_revert_champion,
     "cleanup": cmd_cleanup,
     "status": cmd_status,
 }
@@ -428,9 +506,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="CineMatch retrain / canary steps")
     parser.add_argument("command", choices=sorted(COMMANDS))
     parser.add_argument("--params", default="params.yaml")
-    parser.add_argument("--force", action="store_true", help="decide/prepare: ignore limits")
+    parser.add_argument("--force", action="store_true",
+                        help="decide/prepare: ignore limits; revert-champion: allow a version "
+                             "that failed its canary")  # fmt: skip
+    parser.add_argument("--to", metavar="VERSION",
+                        help="revert-champion: version to restore (default previous_champion)")
     parser.add_argument("--alerts", action="store_true", help="decide: also ask Alertmanager")
-    parser.add_argument("--reason", default="", help="prepare/rollback: why")
+    parser.add_argument("--reason", default="", help="prepare/rollback/revert-champion: why")
     parser.add_argument("--through-week", default="latest", help="prepare: last replay week")
     parser.add_argument("--force-rollback", action="store_true",
                         help="canary-evaluate: fail the canary on purpose (demo)")  # fmt: skip

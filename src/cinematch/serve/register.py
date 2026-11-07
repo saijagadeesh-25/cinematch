@@ -70,6 +70,8 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
     client = MlflowClient()
     for key in ("git_commit", "dvc_train_data_md5", "train_final_run_id"):
         client.set_model_version_tag(name, version, key, tags[key])
+    through = (params.get("retrain") or {}).get("through_week") or "cutoff"
+    client.set_model_version_tag(name, version, "through_week", through)
     client.set_model_version_tag(name, version, "sanity_gate", "passed")
     client.set_registered_model_alias(name, "challenger", version)
     champion = _alias_version(client, name, "champion")

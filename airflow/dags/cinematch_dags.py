@@ -7,6 +7,8 @@
     cinematch_retrain      add replayed weeks to the training data -> dvc repro (train,
                            sanity gate, register challenger) -> canary at 10 % -> one week
                            of mixed traffic -> evaluate -> promote or roll back
+    cinematch_revert_champion  manual: put an older model version back in production
+                           (default previous_champion), same zero-downtime switch as a promotion
     cinematch_backup       nightly: keyring check -> encrypted backup (verified) -> prune
                            old backups (Phase 9)
 
@@ -193,6 +195,31 @@ with DAG(
         >> promote_or_rollback()
         >> [promote, rollback]
         >> cleanup.as_teardown(setups=prepare)
+    )
+
+# ---------------------------------------------------------------- manual champion revert
+with DAG(
+    dag_id="cinematch_revert_champion",
+    description="Put an older model version back in production, without downtime",
+    schedule=None,
+    start_date=START,
+    catchup=False,
+    max_active_runs=1,
+    default_args={**DEFAULTS, "retries": 0},  # a half-done switch is undone, never retried
+    params={
+        "to_version": Param("", type="string",
+                            description="Version to restore (empty = previous_champion)"),
+        "reason": Param("manual revert", type="string", description="Why (kept in history)"),
+    },  # fmt: skip
+    tags=["cinematch", "operations"],
+    doc_md=__doc__,
+):
+    cm(
+        "revert_champion",
+        CYCLE + ' revert-champion --reason "$CM_REASON"'
+        '{% if params.to_version %} --to "$CM_TO"{% endif %}',
+        env={"CM_REASON": "{{ params.reason }}", "CM_TO": "{{ params.to_version }}"},
+        execution_timeout=timedelta(minutes=20),
     )
 
 # ---------------------------------------------------------------- encrypted backup

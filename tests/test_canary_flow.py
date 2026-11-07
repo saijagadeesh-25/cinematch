@@ -211,6 +211,71 @@ def test_evaluate_and_promote_need_an_active_canary(env, capsys):
         assert code == 1 and "no active canary" in out["error"]
 
 
+# ------------------------------------------------------------------ revert champion
+def _promote_v2(env, capsys):
+    cli(env, capsys, "canary-start")
+    add_replay_week(env)
+    cli(env, capsys, "canary-evaluate")
+    cli(env, capsys, "promote")
+    env["calls"].clear()
+
+
+def test_revert_champion_goes_back_without_downtime(env, capsys):
+    _promote_v2(env, capsys)
+    code, out = cli(env, capsys, "revert-champion", "--reason", "v2 recommends odd films")
+    assert code == 0 and out["outcome"] == "reverted"
+    assert out["champion_version_before"] == "2" and out["champion_version_after"] == "1"
+    # target up on the canary server first, then traffic, registry, champion restart, back
+    steps = [c[0].split()[-1] for c in env["calls"]]
+    assert steps == ["model-canary", "backend", "model-server", "backend", "model-canary"]
+    assert env["calls"][0][0].startswith("--profile canary up")
+    assert backend_splits(env) == ["1.0", "0.0"]
+    assert aliases(env) == {"champion": "1", "previous_champion": "2"}  # challenger dropped
+    history = [json.loads(x) for x in
+               (env["state"] / "canary_history.jsonl").read_text().splitlines()]  # fmt: skip
+    assert history[-1]["reason"] == "v2 recommends odd films"
+    assert json.loads((env["state"] / "canary_state.json").read_text())["last_outcome"] == \
+        "reverted"  # fmt: skip
+    # and forward again to an explicit version
+    code, out = cli(env, capsys, "revert-champion", "--to", "2")
+    assert code == 0 and aliases(env)["champion"] == "2"
+
+
+def test_revert_champion_refuses_unsafe_requests(env, capsys):
+    code, out = cli(env, capsys, "revert-champion")
+    assert code == 1 and "no previous_champion" in out["error"]
+    code, out = cli(env, capsys, "revert-champion", "--to", "1")
+    assert code == 1 and "already the champion" in out["error"]
+    code, out = cli(env, capsys, "revert-champion", "--to", "9")
+    assert code == 1  # no such version
+    cli(env, capsys, "canary-start")
+    code, out = cli(env, capsys, "revert-champion", "--to", "2")
+    assert code == 1 and "canary is running" in out["error"]
+    cli(env, capsys, "rollback")  # v2 is now tagged canary=rolled_back
+    code, out = cli(env, capsys, "revert-champion", "--to", "2")
+    assert code == 1 and "failed its canary" in out["error"]
+    assert aliases(env) == {"champion": "1"}
+    env["calls"].clear()
+    code, out = cli(env, capsys, "revert-champion", "--to", "2", "--force")
+    assert code == 0 and aliases(env)["champion"] == "2"
+
+
+def test_failed_revert_keeps_the_current_champion(env, capsys, monkeypatch):
+    _promote_v2(env, capsys)
+
+    def champion_server_never_comes_back(url, *a, **k):
+        if url.endswith(":5001"):
+            raise canary.CanaryError("model-server did not become ready")
+
+    monkeypatch.setattr(canary, "wait_for", champion_server_never_comes_back)
+    code, out = cli(env, capsys, "revert-champion")
+    assert code == 1 and "did not become ready" in out["error"]
+    assert aliases(env)["champion"] == "2"  # registry restored
+    assert backend_splits(env)[-1] == "0.0"  # traffic back on model-server
+    assert env["calls"][-1][0].startswith("--profile canary rm")  # canary removed
+    assert "challenger" not in aliases(env)
+
+
 # ------------------------------------------------------------------ prepare / finish
 def test_prepare_sets_training_week_and_blocks_a_second_run(env, capsys):
     (env["state"] / "replay_state.json").write_text(json.dumps(

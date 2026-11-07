@@ -297,11 +297,14 @@ def test_canary_history_shows_the_confidence_interval(backend):
     old = {**record, "challenger_version": "2", "evaluation": {"paired": {
         "week": "2019-02-04", "users": 300, "champion_hit_rate": 0.12,
         "challenger_hit_rate": 0.143}}}  # recorded before the statistical check
-    backend.canaries = [old, record]
+    revert = {**record, "outcome": "reverted", "challenger_version": "2", "evaluation": None,
+              "champion_version_after": "2", "reason": "manual revert"}
+    backend.canaries = [old, record, revert]
     at = go(app(), "🛠️ Pipeline console")
     no_crash(at)
     table = next(df.value for df in at.dataframe if "difference (95% CI)" in df.value.columns)
-    assert table["difference (95% CI)"].tolist() == ["+0.011 (-0.004..+0.026)", "–"]
+    assert table["difference (95% CI)"].tolist() == ["–", "+0.011 (-0.004..+0.026)", "–"]
+    assert table["outcome"].tolist() == ["⏪ reverted by operator", "✅ promoted", "✅ promoted"]
 
 
 def test_discover_search_and_more_like_this(backend):

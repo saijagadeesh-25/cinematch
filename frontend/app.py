@@ -669,6 +669,10 @@ def feature_store_section() -> None:
                     f"{apply['skew']['mismatches']} mismatches", delta_color="off")  # fmt: skip
 
 
+OUTCOMES = {"promoted": "✅ promoted", "rolled_back": "↩️ rolled back",
+            "reverted": "⏪ reverted by operator"}
+
+
 def retraining_section() -> None:
     data = safe(api.pipeline_retraining, 20)
     if not data:
@@ -696,7 +700,7 @@ def retraining_section() -> None:
             paired = ev.get("paired") or {}
             rows.append({
                 "finished": when(r["finished_at"]),
-                "outcome": "✅ promoted" if r["outcome"] == "promoted" else "↩️ rolled back",
+                "outcome": OUTCOMES.get(r["outcome"], r["outcome"]),
                 "challenger": f"v{r['challenger_version']}",
                 "champion after": f"v{r['champion_version_after']}",
                 "data through": r.get("through_week"),

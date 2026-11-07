@@ -10,7 +10,7 @@ export DVC_PAGER ?= cat
 .PHONY: help dev-deps hooks unhooks lint test configs dags pipeline-check ci ci-fast \
         up down status repro replay keys keys-rotate keys-check need-keys \
         backup backup-verify backup-list restore features features-rebuild features-status \
-        features-push
+        features-push revert-champion
 
 help:  ## list the commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -107,3 +107,8 @@ features-status:  ## snapshot date, last weekly push, lag behind the replay, las
 features-push:  ## push one replayed week to the online store: make features-push WEEK=2019-03-18
 	@test -n "$(WEEK)" || { echo "usage: make features-push WEEK=YYYY-MM-DD"; exit 1; }
 	$(PY) -m cinematch.features.store push-week $(WEEK)
+
+# ------------------------------------------------------------------ operations
+revert-champion:  ## put an older model back in production: make revert-champion [TO=3] [REASON=...]
+	$(PY) -m cinematch.retrain.cycle revert-champion $(if $(TO),--to $(TO)) \
+	  --reason "$(or $(REASON),manual revert)"

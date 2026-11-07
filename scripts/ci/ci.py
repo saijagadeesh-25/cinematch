@@ -13,7 +13,7 @@ Steps
             (reports/ci/coverage.json; fails below [tool.coverage.report] fail_under)
   configs   Prometheus config + alert rules + rule unit tests, Alertmanager config,
             docker-compose.yml, dvc.yaml / params.yaml
-  dags      the Airflow DAG file imports cleanly in the Airflow env (4 DAGs, no errors)
+  dags      the Airflow DAG file imports cleanly in the Airflow env (5 DAGs, no errors)
   pipeline  `dvc repro` of all stages on a tiny synthetic dataset (scripts/ci/pipeline_check.py)
 A step whose tool is missing (no Docker, no Airflow env) is reported as "skipped".
 """
@@ -38,7 +38,7 @@ AIRFLOW_PY = os.environ.get(
 )
 
 
-EXPECTED_DAGS = 4  # weekly, alert_watch, retrain, backup
+EXPECTED_DAGS = 5  # weekly, alert_watch, retrain, revert_champion, backup
 
 
 class Skip(Exception):
