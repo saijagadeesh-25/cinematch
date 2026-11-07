@@ -3,9 +3,9 @@
   "dim": 384,
   "movies": 62423,
   "movies_with_overview": 41992,
-  "model_load_seconds": 0.5,
-  "embed_seconds": 2134.1,
-  "movies_per_second": 29.3,
+  "model_load_seconds": 12.1,
+  "embed_seconds": 2163.0,
+  "movies_per_second": 28.9,
   "self_retrieval_at_1": 0.962,
   "genre_overlap_at_10": 0.815,
   "self_retrieval_misses": [

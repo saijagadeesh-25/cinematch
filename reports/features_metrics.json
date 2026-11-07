@@ -1,10 +1,10 @@
 {
-  "as_of": "2019-03-18T00:00:00+00:00",
-  "users": 158477,
-  "movies": 53780,
-  "ratings": 24131067,
-  "user_mean_rating_avg": 3.6737,
-  "movie_bayes_rating_avg": 3.4458,
-  "users_with_recent_activity": 2657,
-  "seconds": 6.1
+  "as_of": "2019-03-25T00:00:00+00:00",
+  "users": 158619,
+  "movies": 53877,
+  "ratings": 24152692,
+  "user_mean_rating_avg": 3.674,
+  "movie_bayes_rating_avg": 3.4459,
+  "users_with_recent_activity": 2586,
+  "seconds": 5.7
 }

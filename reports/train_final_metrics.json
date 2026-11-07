@@ -1,9 +1,9 @@
 {
-  "fit_seconds": 450.79,
-  "train_ratings": 24131067,
-  "factor_users": 158477,
-  "factor_items": 17533,
+  "fit_seconds": 218.45,
+  "train_ratings": 24152692,
+  "factor_users": 158619,
+  "factor_items": 17547,
   "rank": 64,
-  "artifact_mb": 42.38,
-  "mlflow_run_id": "e5021ba08a524034b7e763310ed90fe7"
+  "artifact_mb": 42.42,
+  "mlflow_run_id": "8dd872c37e094f069c117c80e0a7ed00"
 }

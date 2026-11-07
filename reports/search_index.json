@@ -5,8 +5,8 @@
   "model": "BAAI/bge-small-en-v1.5",
   "dim": 384,
   "points": 62423,
-  "self_hits": "50/50",
+  "self_hits": "skipped",
   "dropped": [],
-  "seconds": 9.2,
-  "points_per_second": 6797.7
+  "seconds": 0.1,
+  "points_per_second": 867920.7
 }
