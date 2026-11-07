@@ -84,8 +84,16 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(canary, "live_metrics", lambda url: LIVE_OK)
     monkeypatch.setattr(canary, "paired_hit_rate", lambda params, week, k=10: dict(PAIRED))
     monkeypatch.setattr(canary, "load_history", lambda d: {1: np.array([10]), 2: np.array([11])})
+
+    warmed: list[tuple[int, str]] = []  # (number of compose calls before it, url)
+
+    def warm(url, history, n=50, seed=0):
+        warmed.append((len(calls), url))
+        return min(n, len(history))
+
+    monkeypatch.setattr(canary, "warm_up", warm)
     return {"params": str(pfile), "state": state, "client": client, "calls": calls,
-            "tmp": tmp_path}  # fmt: skip
+            "warmed": warmed, "tmp": tmp_path}  # fmt: skip
 
 
 def cli(env, capsys, *args) -> tuple[int, dict]:
@@ -305,6 +313,95 @@ def test_watch_alerts_triggers_once_per_alert(env, capsys, monkeypatch):
     state.write_text(json.dumps({"started_at": datetime.now(timezone.utc).isoformat()}))
     code, out = cli(env, capsys, "watch-alerts")  # a retrain already started after it
     assert out["retrain"] is False and out["fresh"] == 0
+
+
+def test_canary_is_warmed_up_before_users_reach_it(env, capsys):
+    code, out = cli(env, capsys, "canary-start")
+    assert code == 0 and out["warm_up_requests"] == 2
+    steps = [c[0] for c in env["calls"]]
+    assert steps[0].startswith("--profile canary up") and steps[1].endswith("backend")
+    # warmed after the canary container started (1 compose call) and before the backend
+    # was told to route traffic to it (the 2nd compose call); directly, not via the backend
+    assert env["warmed"] == [(1, "http://127.0.0.1:5002")]
+
+
+def test_probe_budget_scales_with_the_canary_weight():
+    assert canary.probe_budget(100, 0.1) == 3000  # ~10 expected per 100 requests, x3
+    assert canary.probe_budget(10, 0.1) == 500  # never below the old fixed budget
+    assert canary.probe_budget(100, 0.0) == 30000  # weight 0 does not divide by zero
+
+
+def test_warm_up_asks_the_model_directly(monkeypatch):
+    seen = []
+
+    class Resp:
+        status_code = 200
+
+        def json(self):
+            return {"predictions": [{"movie_ids": [1]}]}
+
+    class Session:
+        def post(self, url, json=None, timeout=None):
+            seen.append((url, json["dataframe_records"][0]))
+            return Resp()
+
+    monkeypatch.setattr(canary.requests, "Session", Session)
+    history = {u: np.array([u * 10, u * 10 + 1]) for u in range(1, 81)}
+    assert canary.warm_up("http://127.0.0.1:5002", history, n=50) == 50
+    assert len(seen) == 50 and all(u == "http://127.0.0.1:5002/invocations" for u, _ in seen)
+    users = [r["user_id"] for _, r in seen]
+    assert len(set(users)) == 50  # distinct real users, with their real history excluded
+    assert all(json.loads(r["exclude_json"]) == [u * 10, u * 10 + 1] for u, r in
+               ((r["user_id"], r) for _, r in seen))  # fmt: skip
+    assert canary.warm_up("http://x", {}, n=50) == 0
+
+
+def _fake_replay(env, monkeypatch, ok=True):
+    from cinematch.monitoring import replay
+
+    def run(argv):
+        assert argv[:3] == ["--next", "--pause", "0"]
+        if ok:
+            add_replay_week(env)
+        return 0 if ok else 1
+
+    monkeypatch.setattr(replay, "main", run)
+
+
+def test_retry_canary_promotes_an_existing_version_without_retraining(env, capsys, monkeypatch):
+    cli(env, capsys, "canary-start")
+    cli(env, capsys, "rollback")  # v2 was rejected once
+    assert aliases(env) == {"champion": "1"}
+    env["calls"].clear()
+    _fake_replay(env, monkeypatch)
+    code, out = cli(env, capsys, "retry-canary", "--to", "2", "--reason", "fixed canary warm-up")
+    assert code == 0 and out["outcome"] == "promoted"
+    assert aliases(env) == {"champion": "2", "previous_champion": "1"}
+    assert env["calls"][0][0].startswith("--profile canary up")
+    assert env["warmed"][-1] == (1, "http://127.0.0.1:5002")  # warmed before any traffic
+
+
+def test_retry_canary_rolls_back_on_failed_checks_and_errors(env, capsys, monkeypatch):
+    _fake_replay(env, monkeypatch)
+    monkeypatch.setattr(canary, "live_metrics", lambda url: {
+        **LIVE_OK, "canary": {**LIVE_OK["canary"], "p95_s": 5.0}})  # far too slow
+    code, out = cli(env, capsys, "retry-canary", "--to", "2")
+    assert code == 0 and out["outcome"] == "rolled_back"
+    assert out["reason"] == "failed checks: latency_p95"  # not the operator's reason
+    assert aliases(env) == {"champion": "1"}
+    _fake_replay(env, monkeypatch, ok=False)
+    code, out = cli(env, capsys, "retry-canary", "--to", "2")
+    assert code == 1 and "replay --next" in out["error"]
+    assert not json.loads((env["state"] / "canary_state.json").read_text())["active"]
+    assert "challenger" not in aliases(env)
+
+
+def test_retry_canary_refuses_bad_requests(env, capsys):
+    assert cli(env, capsys, "retry-canary")[1]["error"].startswith("pass --to")
+    assert "already the champion" in cli(env, capsys, "retry-canary", "--to", "1")[1]["error"]
+    assert cli(env, capsys, "retry-canary", "--to", "9")[0] == 1
+    cli(env, capsys, "canary-start")
+    assert "already running" in cli(env, capsys, "retry-canary", "--to", "2")[1]["error"]
 
 
 # ------------------------------------------------------------------ canary helpers

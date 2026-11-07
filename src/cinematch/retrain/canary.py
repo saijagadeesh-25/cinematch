@@ -128,6 +128,28 @@ def ensure_canary_traffic(
     return sent
 
 
+def warm_up(model_url: str, history: dict[int, np.ndarray], n: int = 50, seed: int = 0) -> int:
+    """Realistic requests sent straight to a freshly started model server, so one-time costs
+    (decrypting artifacts, first numpy/pandas calls, page faults) are paid before it serves
+    users - and never show up in the latency the canary is judged on: these requests do not
+    pass through the backend, whose metrics the latency check reads."""
+    if not history or n <= 0:
+        return 0
+    rng = np.random.default_rng(seed)
+    users = rng.choice(np.fromiter(history, dtype=np.int64), size=min(n, len(history)),
+                       replace=False)  # fmt: skip
+    http = requests.Session()
+    for user in users:
+        ask_model(http, model_url, int(user), history[int(user)], 10)
+    return len(users)
+
+
+def probe_budget(min_requests: int, weight: float) -> int:
+    """Backend requests that will, with high probability, give the canary min_requests
+    (each request reaches the canary with probability `weight`): 3x the expectation."""
+    return max(500, int(3 * min_requests / max(weight, 0.01)))
+
+
 # ------------------------------------------------------------------ paired evaluation
 def load_history(serving_dir) -> dict[int, np.ndarray]:
     """user -> movies already rated, from the serving store's CSR arrays."""

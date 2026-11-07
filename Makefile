@@ -10,7 +10,7 @@ export DVC_PAGER ?= cat
 .PHONY: help dev-deps hooks unhooks lint test configs dags pipeline-check ci ci-fast \
         up down status repro replay keys keys-rotate keys-check need-keys \
         backup backup-verify backup-list restore features features-rebuild features-status \
-        features-push revert-champion
+        features-push revert-champion retry-canary
 
 help:  ## list the commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -112,3 +112,7 @@ features-push:  ## push one replayed week to the online store: make features-pus
 revert-champion:  ## put an older model back in production: make revert-champion [TO=3] [REASON=...]
 	$(PY) -m cinematch.retrain.cycle revert-champion $(if $(TO),--to $(TO)) \
 	  --reason "$(or $(REASON),manual revert)"
+
+retry-canary:  ## canary a registered version again without retraining: make retry-canary TO=6
+	@test -n "$(TO)" || { echo "usage: make retry-canary TO=VERSION"; exit 1; }
+	$(PY) -m cinematch.retrain.cycle retry-canary --to $(TO) --reason "$(or $(REASON),canary retry)"

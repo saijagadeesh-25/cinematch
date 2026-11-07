@@ -125,7 +125,9 @@ canary:                         # rollout of a retrained model (alias challenger
   backend_url: http://model-canary:5001   # canary model server as seen from the backend container
   champion_url: http://127.0.0.1:5001     # both servers as seen from the host (paired evaluation)
   challenger_url: http://127.0.0.1:5002
-  min_requests: 10              # live canary requests needed before deciding
+  min_requests: 100             # live canary requests needed before deciding (a p95 from
+                                #   fewer is mostly the single slowest request)
+  warm_up_requests: 50          # sent straight to a new canary before it gets users
   max_error_rate_increase: 0.02 # canary error rate may exceed the champion's by at most this
   max_latency_ratio: 1.5        # canary p95 latency <= ratio x champion p95 (+50 ms slack)
   max_hit_rate_drop: 0.02       # non-inferiority margin: 95% CI of (challenger - champion)

@@ -251,6 +251,10 @@ def cmd_canary_start(ctx: Ctx, args) -> dict[str, Any]:
     save_json(ctx.canary_file, state)  # saved first, so cleanup knows to undo a half start
     canary.start_canary_server()
     canary.wait_for(ctx.ccfg["challenger_url"])
+    # warm the new model up before any user is routed to it (and before latency is measured)
+    history = canary.load_history(ctx.params["serving_store"]["dir"])
+    state["warm_up_requests"] = canary.warm_up(ctx.ccfg["challenger_url"], history,
+                                               int(ctx.ccfg.get("warm_up_requests", 50)))
     canary.set_backend_canary(ctx.ccfg["backend_url"], weight)
     canary.wait_for(ctx.params["monitoring"]["backend_url"], "/health")
     state["phase"] = "serving"
@@ -270,8 +274,10 @@ def cmd_canary_evaluate(ctx: Ctx, args) -> dict[str, Any]:
 
     history = canary.load_history(ctx.params["serving_store"]["dir"])
     probe_users = sorted(history)[:: max(len(history) // 300, 1)][:300]
-    probes = canary.ensure_canary_traffic(backend, probe_users,
-                                          int(ctx.ccfg.get("min_requests", 10)))  # fmt: skip
+    min_requests = int(ctx.ccfg.get("min_requests", 100))
+    probes = canary.ensure_canary_traffic(
+        backend, probe_users, min_requests,
+        canary.probe_budget(min_requests, float(ctx.ccfg.get("weight", 0.1))))
     live = canary.live_metrics(backend)
     paired = canary.paired_hit_rate(ctx.params, week) if week else None
     result = canary.decide(live, paired, ctx.ccfg, force_rollback=args.force_rollback)
@@ -431,6 +437,9 @@ def cmd_revert_champion(ctx: Ctx, args) -> dict[str, Any]:
     try:
         canary.start_canary_server()
         canary.wait_for(ctx.ccfg["challenger_url"])
+        canary.warm_up(ctx.ccfg["challenger_url"],
+                       canary.load_history(ctx.params["serving_store"]["dir"]),
+                       int(ctx.ccfg.get("warm_up_requests", 50)))  # fmt: skip
         canary.set_backend_canary(ctx.ccfg["backend_url"], 1.0)
         canary.wait_for(ctx.params["monitoring"]["backend_url"], "/health")
         promote(ctx.params, target)
@@ -462,6 +471,46 @@ def cmd_revert_champion(ctx: Ctx, args) -> dict[str, Any]:
     save_json(ctx.retrain_file, rstate)
     log.info("champion is v%s again (was v%s)", target, current)
     return record
+
+
+def cmd_retry_canary(ctx: Ctx, args) -> dict[str, Any]:
+    """Canary an already-registered version again, without retraining - e.g. after the
+    canary procedure itself was fixed. Same steps as the retrain DAG: challenger alias ->
+    canary-start (with warm-up) -> one replayed week of live traffic -> canary-evaluate ->
+    promote or rollback. Anything failing on the way rolls the canary back."""
+    import argparse
+
+    if ctx.canary_state().get("active"):
+        raise RuntimeError("a canary is already running")
+    if triggers.is_running(ctx.retrain_state()):
+        raise RuntimeError("a retrain is running - its own canary follows")
+    if not args.to:
+        raise RuntimeError("pass --to VERSION (the registered version to canary)")
+    client, name = registry(ctx)
+    version = str(args.to)
+    if version == alias_version(client, name, "champion"):
+        raise RuntimeError(f"v{version} is already the champion")
+    client.get_model_version(name, version)  # raises if it does not exist
+    client.set_registered_model_alias(name, "challenger", version)
+    try:
+        state = cmd_canary_start(ctx, args)
+        state["through_week"] = _through_week_of(ctx, client, name, version)
+        state["retry"] = True
+        save_json(ctx.canary_file, state)
+        from cinematch.monitoring import replay
+
+        if replay.main(["--next", "--pause", "0", "--params", str(ctx.params_path)]):
+            raise RuntimeError("canary traffic (replay --next) failed")
+        result = cmd_canary_evaluate(ctx, args)
+    except Exception:
+        if ctx.canary_state().get("active"):
+            cmd_rollback(ctx, argparse.Namespace(reason="canary retry failed"))
+        else:
+            drop_alias(client, name, "challenger")
+        raise
+    if result.get("decision") == "promote":
+        return cmd_promote(ctx, args)
+    return cmd_rollback(ctx, argparse.Namespace(reason=""))  # reason = the failed checks
 
 
 def cmd_cleanup(ctx: Ctx, args) -> dict[str, Any]:
@@ -497,6 +546,7 @@ COMMANDS = {
     "promote": cmd_promote,
     "rollback": cmd_rollback,
     "revert-champion": cmd_revert_champion,
+    "retry-canary": cmd_retry_canary,
     "cleanup": cmd_cleanup,
     "status": cmd_status,
 }
@@ -510,7 +560,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="decide/prepare: ignore limits; revert-champion: allow a version "
                              "that failed its canary")  # fmt: skip
     parser.add_argument("--to", metavar="VERSION",
-                        help="revert-champion: version to restore (default previous_champion)")
+                        help="revert-champion: version to restore (default previous_champion); "
+                             "retry-canary: version to canary")  # fmt: skip
     parser.add_argument("--alerts", action="store_true", help="decide: also ask Alertmanager")
     parser.add_argument("--reason", default="", help="prepare/rollback/revert-champion: why")
     parser.add_argument("--through-week", default="latest", help="prepare: last replay week")

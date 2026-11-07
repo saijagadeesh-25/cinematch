@@ -207,6 +207,15 @@ All pass -> **promote**: traffic moves to the canary, `champion` alias -> challe
 (old one -> `previous_champion`), model-server restarts, traffic moves back, canary removed.
 Any failure -> **rollback**: canary removed, champion untouched, version tagged `canary=rolled_back`.
 
+**Fair latency measurement.** A freshly started canary is first sent 50 realistic requests
+directly (real users and histories, bypassing the backend), so one-time start-up costs are paid
+before any user reaches it and never enter the latency it is judged on. The decision then needs
+at least 100 canary requests (a p95 from fewer is mostly the single slowest request); the probe
+budget scales with the 10% canary weight. The first hybrid canary showed why: v6 was rolled back
+at "98 ms vs 23 ms" from 28 cold requests, while the model itself answers in 5 ms (p95) warm.
+`make retry-canary TO=6` (or `cycle retry-canary --to 6`) canaries an already registered
+version again - same steps as the DAG - without retraining.
+
 **Reverting the champion** (`make revert-champion [TO=3] [REASON=...]`, or the
 `cinematch_revert_champion` DAG): if a promoted model turns out bad later, an older version goes
 back into production with the same zero-downtime moves - the target is started on `model-canary`
@@ -250,7 +259,7 @@ pytest, flake8 and pytest-cov into the active env.
 | Command | What it checks |
 |---|---|
 | `make lint` | flake8 over all Python code |
-| `make test` | 235 tests with line coverage (minimum 85%, `reports/ci/coverage.json`): pipeline stages, retrain triggers, the canary start / promote / rollback / crash-cleanup flows against a real MLflow registry, encryption + tamper detection + backup/restore, the feature store (exact feature values, online/offline skew, weekly pushes), search, backend API incl. privacy rules, and **UI smoke tests** that render every Streamlit page signed in and out (Streamlit AppTest + a fake backend) |
+| `make test` | 241 tests with line coverage (minimum 85%, `reports/ci/coverage.json`): pipeline stages, retrain triggers, the canary start / promote / rollback / crash-cleanup flows against a real MLflow registry, encryption + tamper detection + backup/restore, the feature store (exact feature values, online/offline skew, weekly pushes), search, backend API incl. privacy rules, and **UI smoke tests** that render every Streamlit page signed in and out (Streamlit AppTest + a fake backend) |
 | `make configs` | params.yaml / dvc.yaml, Prometheus + Alertmanager configs and alert-rule unit tests (promtool/amtool in Docker), docker-compose.yml, Grafana JSON |
 | `make dags` | the Airflow DAG file imports cleanly in the `cinematch-airflow` env |
 | `make pipeline-check` | **every DVC stage end to end** on a tiny synthetic dataset in a throwaway folder (MLflow -> SQLite, Qdrant in memory, test embedder), then a second `dvc repro` that must do nothing |
