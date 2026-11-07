@@ -70,7 +70,8 @@ class Recommendation:
 
 
 class Recommender:
-    def __init__(self, factors_path: str | Path, config: RecommenderConfig):
+    def __init__(self, factors_path: str | Path, config: RecommenderConfig,
+                 reranker_path: str | Path | None = None):  # fmt: skip
         self.config = config
         try:
             data = load_npz(factors_path, allow_plaintext=not config.require_encrypted)
@@ -100,12 +101,29 @@ class Recommender:
 
         # Gram matrix of item factors, reused by every implicit fold-in
         self._yty = self.item_factors.T.astype(np.float64) @ self.item_factors.astype(np.float64)
+        self.reranker = self._load_reranker(reranker_path)
         log.info(
             "recommender loaded: %d users, %d candidate movies, rank %d",
             len(self.users),
             len(self.items),
             self.rank,
         )
+
+    def _load_reranker(self, path: str | Path | None):
+        """The hybrid re-ranker, if this model has one and training switched it on."""
+        if not path or not Path(path).exists():
+            return None
+        from cinematch.serve.rerank import Reranker, RerankerError
+
+        try:
+            reranker = Reranker.load(path)
+        except (KeyringError, DecryptionError, RerankerError, OSError, ValueError) as exc:
+            raise ModelArtifactError(f"cannot load re-ranker {path}: {exc}") from exc
+        if not np.array_equal(reranker.side.items.ids, self.items.ids):
+            raise ModelArtifactError("re-ranker was built for other movies than the factors")
+        log.info("re-ranker %s: %s", "on" if reranker.enabled else "off",
+                 reranker.info.get("reason", ""))  # fmt: skip
+        return reranker if reranker.enabled else None
 
     @property
     def rank(self) -> int:
@@ -188,10 +206,16 @@ class Recommender:
     def _rank(self, vec: np.ndarray, k: int, excluded: set[int], strategy: str, used: int):
         scores = (self.item_factors @ vec)[None, :]
         seen = [self.items.positions(excluded)]
-        idx, sc = topk_excluding_seen(scores, seen, k)
-        ids = [int(self.items.ids[i]) for i, s in zip(idx[0], sc[0]) if np.isfinite(s)]
-        vals = [float(s) for s in sc[0] if np.isfinite(s)]
-        return Recommendation(strategy, ids, vals, used)
+        n = max(k, self.reranker.n_candidates) if self.reranker else k
+        idx, sc = topk_excluding_seen(scores, seen, n)
+        keep = np.isfinite(sc[0])
+        rows, vals = idx[0][keep], sc[0][keep]
+        if self.reranker is not None and len(rows):
+            # hybrid: ALS proposes n candidates, the re-ranker orders them (serve/rerank.py)
+            rows, vals = self.reranker.rerank(rows, vals, excluded, len(excluded))
+        rows, vals = rows[:k], vals[:k]
+        return Recommendation(strategy, [int(self.items.ids[i]) for i in rows],
+                              [float(s) for s in vals], used)  # fmt: skip
 
     def _check_k(self, k: int | None) -> int:
         if k is None:

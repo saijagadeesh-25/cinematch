@@ -184,4 +184,4 @@ def run_als_experiment(
             _plot_ndcg_curve(result["curves"], tmp_dir / "ndcg_at_k.png")
             mlflow.log_artifacts(str(tmp_dir), artifact_path="evaluation")
 
-        return {"run_id": run.info.run_id, "metrics": metrics}
+        return {"run_id": run.info.run_id, "metrics": metrics, "factors": factors}

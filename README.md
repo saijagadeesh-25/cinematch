@@ -53,10 +53,38 @@ data/processed/train_ratings.parquet --train_eval--> reports/train_eval_metrics.
 |---|---|
 | `train_eval` (DVC) | Time-based holdout: fit popularity + ALS on ratings before `train.val_start`, evaluate on `val_start..cutoff` (Precision/Recall/NDCG/hit-rate@k, RMSE, coverage, popularity bias), log to MLflow |
 | `train_final` (DVC) | Refit on all pre-cutoff ratings with the chosen `als:` params, save factors + popularity table, log to MLflow (tagged with the eval run id) |
+| `train_reranker` (DVC) | Hybrid re-ranker (see below): learns on the validation weeks on top of `train_eval`'s ALS, compares ALS-only vs hybrid on held-out users, switches itself on only if it wins |
 | `python -m cinematch.train.grid` | ALS rank x regParam grid on a 20% user sample, nested MLflow runs, writes `reports/grid_results.csv` |
 
 Every MLflow run is tagged with the Git commit, a dirty-tree flag and the DVC md5 of the training data.
 Top-k selection (`cinematch.train.scoring`) is plain NumPy and is reused at serving time.
+
+### Hybrid re-ranker (improvement)
+
+ALS only sees who rated what. A second stage re-orders ALS's top 100 candidates per user
+with gradient-boosted trees (scikit-learn, exported to plain numpy arrays - serving needs no
+scikit-learn and never unpickles anything) using signals ALS cannot see:
+
+| Feature | Meaning |
+|---|---|
+| `als_score`, `als_rank`, `als_gap` | ALS's own opinion |
+| `content_sim` | cosine between the movie's description embedding (the semantic-search vectors) and the mean embedding of the movies the user rated |
+| `genre_match` | share of the user's rated movies in the movie's genres |
+| `movie_bayes_rating`, `movie_log_n`, `movie_log_recent`, `movie_log_rank`, `movie_liked_share` | the Phase 2 movie features (same definitions) |
+| `user_log_n` | how much history the user has |
+
+`train_reranker` learns without seeing the future: history = ratings before `train.val_start`,
+ALS = `train_eval`'s model of that period (`models/eval_factors.npz.enc`), movie features
+computed as of `val_start`, labels = candidates the user rated >= 4 in the validation weeks.
+Users are split in two halves: the trees learn on one, and **ALS-only vs hybrid** are compared
+on the other (NDCG / recall / hit-rate @10, also for users with little history). With
+`reranker.enabled: auto` the re-ranker is switched on only if it beats ALS by 2% (relative);
+otherwise the model ships as plain ALS. The result goes into `models/reranker.npz.enc`
+(encrypted, with the serving side data of the final model's movies) and
+`reports/reranker_metrics.json`; the gate check `reranker_consistent` verifies the served model
+only re-orders ALS's own candidates, and the statistical canary then decides on live users.
+`src/cinematch/serve/rerank.py` is the single place the features are computed - for training
+and for serving.
 
 ## Packaging & serving (Phase 4)
 
@@ -222,7 +250,7 @@ pytest, flake8 and pytest-cov into the active env.
 | Command | What it checks |
 |---|---|
 | `make lint` | flake8 over all Python code |
-| `make test` | 228 tests with line coverage (minimum 85%, `reports/ci/coverage.json`): pipeline stages, retrain triggers, the canary start / promote / rollback / crash-cleanup flows against a real MLflow registry, encryption + tamper detection + backup/restore, the feature store (exact feature values, online/offline skew, weekly pushes), search, backend API incl. privacy rules, and **UI smoke tests** that render every Streamlit page signed in and out (Streamlit AppTest + a fake backend) |
+| `make test` | 235 tests with line coverage (minimum 85%, `reports/ci/coverage.json`): pipeline stages, retrain triggers, the canary start / promote / rollback / crash-cleanup flows against a real MLflow registry, encryption + tamper detection + backup/restore, the feature store (exact feature values, online/offline skew, weekly pushes), search, backend API incl. privacy rules, and **UI smoke tests** that render every Streamlit page signed in and out (Streamlit AppTest + a fake backend) |
 | `make configs` | params.yaml / dvc.yaml, Prometheus + Alertmanager configs and alert-rule unit tests (promtool/amtool in Docker), docker-compose.yml, Grafana JSON |
 | `make dags` | the Airflow DAG file imports cleanly in the `cinematch-airflow` env |
 | `make pipeline-check` | **every DVC stage end to end** on a tiny synthetic dataset in a throwaway folder (MLflow -> SQLite, Qdrant in memory, test embedder), then a second `dvc repro` that must do nothing |

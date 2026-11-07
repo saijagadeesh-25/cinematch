@@ -31,6 +31,7 @@ import numpy as np
 import pandas as pd
 
 from cinematch.serve.packaging import pyfunc_dir
+from cinematch.train.scoring import topk_excluding_seen
 from cinematch.utils.config import load_params, resolve_path, training_data_path, write_json
 from cinematch.utils.logging_utils import get_logger
 
@@ -114,7 +115,8 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
         found = sorted(model_path.rglob("als_factors*"))
         if not found:
             return False, "no factor file inside the packaged model"
-        plain = [f.name for f in found if not is_encrypted(f.read_bytes())]
+        others = sorted(model_path.rglob("reranker*"))  # the hybrid re-ranker, if packaged
+        plain = [f.name for f in found + others if not is_encrypted(f.read_bytes())]
         if plain:
             return False, f"unencrypted factor files in the model: {plain}"
         blob = bytearray(found[0].read_bytes())
@@ -124,9 +126,32 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
             return False, "a modified factor file was accepted"
         except DecryptionError:
             pass
-        return True, f"{len(found)} factor file(s) AES-256-GCM encrypted; tampered copy refused"
+        return True, (f"{len(found) + len(others)} model file(s) AES-256-GCM encrypted; "
+                      "tampered copy refused")
 
     check("artifacts_encrypted", artifacts_encrypted)
+
+    def reranker_consistent():
+        # the hybrid model may only re-order ALS's own candidates, never invent movies
+        rr = state["rec"].reranker if "rec" in state else None
+        if rr is None:
+            return True, "no re-ranker in this model (plain ALS)"
+        rec_ = state["rec"]
+        changed = checked = 0
+        for u in rec_.users.ids[:: max(1, len(rec_.users) // 20)][:20]:
+            served = rec_.recommend(user_id=int(u), k=10).movie_ids
+            vec = rec_.user_factors[rec_.users.position(int(u))]
+            idx, sc = topk_excluding_seen((rec_.item_factors @ vec)[None, :], [np.zeros(0, int)],
+                                          rr.n_candidates)  # fmt: skip
+            pool = {int(rec_.items.ids[i]) for i in idx[0]}
+            if not set(served) <= pool:
+                return False, f"user {u}: re-ranked movies outside ALS's top {rr.n_candidates}"
+            checked += 1
+            changed += served != [int(rec_.items.ids[i]) for i in idx[0][:10]]
+        return True, (f"{rr.trees.n_trees} trees; {checked} users re-ranked within ALS's top "
+                      f"{rr.n_candidates}, order changed for {changed}")  # fmt: skip
+
+    check("reranker_consistent", reranker_consistent)
     if "model" not in state:
         return _finish(params, results)
     model, rec = state["model"], state["rec"]

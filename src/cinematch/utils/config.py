@@ -33,6 +33,8 @@ PROJECT_ROOT = find_project_root()
 TRAINING_DATA = "data/processed/training_ratings.parquet"  # as recorded in dvc.lock
 # the trained ALS factors in models/, encrypted with the project keyring (Phase 9)
 FACTORS_FILE = "als_factors.npz.enc"
+EVAL_FACTORS_FILE = "eval_factors.npz.enc"  # ALS fitted before train.val_start (train_eval)
+RERANKER_FILE = "reranker.npz.enc"  # hybrid re-ranker + its side data (train_reranker)
 
 
 def training_data_path(params: dict[str, Any]) -> Path:

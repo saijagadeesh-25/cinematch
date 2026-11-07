@@ -40,6 +40,10 @@ OVERRIDES = {
     "search": {"model": "hash:64", "min_self_retrieval": 0.3, "eval_sample": 100,
                "qdrant_url": ":memory:"},
     "features": {"skew_sample": 100},
+    # forced on: CI checks that a hybrid model packages, passes the gate and serves -
+    # whether it *helps* is decided on real data (enabled: auto in params.yaml)
+    "reranker": {"enabled": "on", "users": 300, "candidates": 30, "min_positives": 10,
+                 "max_iter": 30, "min_samples_leaf": 10},
 }  # fmt: skip
 
 
@@ -75,12 +79,15 @@ def check(workdir: Path) -> list[str]:
         "training_set_metrics.json": lambda m: m["training_ratings"] > 0,
         "train_eval_metrics.json": lambda m: m.get("als_warm_ndcg_at_10", 0) > 0,
         "gate_metrics.json": lambda m: m.get("passed") is True,
-        "gate_report.json": lambda m: m["checks"]["artifacts_encrypted"]["passed"] is True,
         "register.json": lambda m: str(m.get("version")) == "1",
         "serving_store_metrics.json": lambda m: m["users"] > 0,
         "embed_metrics.json": lambda m: m.get("passed") is True,
         "search_index.json": lambda m: m["points"] > 0 and m["self_hits"].startswith("50/50"),
         "features_metrics.json": lambda m: m["users"] > 0 and m["movies"] > 0,
+        "reranker_metrics.json": lambda m: m["enabled"] is True and m["trees"] > 0,
+        "gate_report.json": lambda m: m["checks"]["reranker_consistent"]["passed"] is True
+        and "trees" in m["checks"]["reranker_consistent"]["detail"]
+        and m["checks"]["artifacts_encrypted"]["detail"].startswith("2 model file"),
         "feature_store.json": lambda m: m["passed"] is True and m["skew"]["mismatches"] == 0
         and m["skew"]["user_stats"]["checked"] > 0,
     }
@@ -91,7 +98,8 @@ def check(workdir: Path) -> list[str]:
         except (OSError, ValueError, KeyError) as exc:
             problems.append(f"{name}: {exc}")
     for out in ("data/processed/training_ratings.parquet", "models/cinematch_pyfunc",
-                "models/als_factors.npz.enc",
+                "models/als_factors.npz.enc", "models/eval_factors.npz.enc",
+                "models/reranker.npz.enc",
                 "data/serving/user_history.npz", "data/search/movie_vectors.npz",
                 "data/features/user_features.parquet", "data/feature_store/online.db"):  # fmt: skip
         if not (workdir / out).exists():

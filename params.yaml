@@ -71,6 +71,21 @@ features:                       # Phase 2 - Feast feature store (cinematch.featu
   skew_sample: 500              # users and movies compared online vs offline
   push_on_replay: true          # weekly replay refreshes the online store
 
+reranker:                       # hybrid re-ranker on top of ALS (train_reranker stage)
+  enabled: auto                 # auto = use it only if it beats ALS on held-out users; on / off
+  candidates: 100               # ALS candidates the re-ranker re-orders per user
+  users: 30000                  # validation users sampled to learn and evaluate on
+  test_share: 0.5               # half of them never seen in training: the comparison
+  min_relative_gain: 0.02       # hybrid NDCG@10 must beat ALS by at least 2% (relative)
+  min_positives: 50             # fewer liked candidates than this: too little to learn
+  sparse_max_ratings: 30        # "sparse" segment in the report: users with <= this history
+  learning_rate: 0.05           # gradient-boosted trees (scikit-learn), exported to numpy
+  max_iter: 300
+  max_leaf_nodes: 31
+  min_samples_leaf: 100
+  l2_regularization: 1.0
+  seed: 42
+
 serve:
   model_name: cinematch-recommender
   default_k: 10

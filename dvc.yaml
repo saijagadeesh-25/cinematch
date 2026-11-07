@@ -74,6 +74,8 @@ stages:
       - als
       - popularity
       - eval
+    outs:
+      - models/eval_factors.npz.enc    # ALS of the validation period, for train_reranker
     metrics:
       - reports/train_eval_metrics.json:
           cache: false
@@ -96,6 +98,32 @@ stages:
       - reports/train_final_metrics.json:
           cache: false
 
+  train_reranker:
+    cmd: python -m cinematch.train.train_reranker --params params.yaml
+    deps:
+      - src/cinematch/train/train_reranker.py
+      - src/cinematch/serve/rerank.py
+      - src/cinematch/features/compute.py
+      - models/eval_factors.npz.enc
+      - models/als_factors.npz.enc
+      - data/processed/training_ratings.parquet
+      - data/processed/movies.parquet
+      - data/features
+      - data/search/movie_vectors.npz
+    params:
+      - reranker
+      - train.val_start
+      - eval.k
+      - eval.relevance_threshold
+      - features.recent_days
+      - features.bayes_prior_weight
+      - features.liked_threshold
+    outs:
+      - models/reranker.npz.enc        # encrypted; enabled only if it beats ALS
+    metrics:
+      - reports/reranker_metrics.json:
+          cache: false
+
   export_model:
     cmd: python -m cinematch.serve.export --params params.yaml
     deps:
@@ -103,6 +131,7 @@ stages:
       - src/cinematch/train/scoring.py
       - src/cinematch/security
       - models/als_factors.npz.enc
+      - models/reranker.npz.enc
     params:
       - als
       - serve

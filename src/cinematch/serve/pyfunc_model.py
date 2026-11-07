@@ -72,7 +72,8 @@ def _json(value: Any, name: str, expected: type):
 class CineMatchModel(mlflow.pyfunc.PythonModel):
     def load_context(self, context) -> None:
         config = RecommenderConfig.from_json(context.artifacts["config"])
-        self.recommender = Recommender(context.artifacts["factors"], config)
+        self.recommender = Recommender(context.artifacts["factors"], config,
+                                       context.artifacts.get("reranker"))  # fmt: skip
 
     def predict(self, context, model_input: pd.DataFrame, params=None) -> pd.DataFrame:
         if not isinstance(model_input, pd.DataFrame):

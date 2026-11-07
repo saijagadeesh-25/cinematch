@@ -463,6 +463,13 @@ def stage_summary(stage: str, m: dict | None) -> str:
         if stage == "train_final":
             users, items = f"{m['factor_users']:,}", f"{m['factor_items']:,}"
             return f"{users} users × {items} movies · {m['fit_seconds']:.0f}s"
+        if stage == "train_reranker":
+            k = m.get("k", 10)
+            state = "hybrid ON" if m["enabled"] else "plain ALS"
+            if f"als_all_ndcg_at_{k}" not in m:
+                return f"{state} · {m['reason']}"
+            return (f"{state} · NDCG@{k} ALS {m[f'als_all_ndcg_at_{k}']:.3f} → hybrid "
+                    f"{m[f'hybrid_all_ndcg_at_{k}']:.3f} ({m['test_users']:,} held-out users)")
         if stage == "export_model":
             return f"{m['model_dir_mb']} MB model"
         if stage == "sanity_gate":

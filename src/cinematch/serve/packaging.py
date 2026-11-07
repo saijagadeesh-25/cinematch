@@ -18,7 +18,7 @@ import pandas as pd
 from cinematch.security.crypto import load_npz
 from cinematch.serve.pyfunc_model import SIGNATURE, CineMatchModel
 from cinematch.serve.recommender import RecommenderConfig
-from cinematch.utils.config import FACTORS_FILE, PROJECT_ROOT, resolve_path
+from cinematch.utils.config import FACTORS_FILE, PROJECT_ROOT, RERANKER_FILE, resolve_path
 
 
 def factors_path(params: dict[str, Any]) -> Path:
@@ -27,6 +27,10 @@ def factors_path(params: dict[str, Any]) -> Path:
 
 def pyfunc_dir(params: dict[str, Any]) -> Path:
     return resolve_path(params["paths"].get("model_dir", "models")) / "cinematch_pyfunc"
+
+
+def reranker_path(params: dict[str, Any]) -> Path:
+    return resolve_path(params["paths"].get("model_dir", "models")) / RERANKER_FILE
 
 
 def build_config(params: dict[str, Any]) -> RecommenderConfig:
@@ -96,9 +100,13 @@ def pip_requirements() -> list[str]:
 
 def model_kwargs(params: dict[str, Any], config_path: Path) -> dict[str, Any]:
     npz = factors_path(params)
+    artifacts = {"factors": str(npz), "config": str(config_path)}
+    reranker = reranker_path(params)
+    if reranker.exists():  # hybrid re-ranker (train_reranker stage), encrypted
+        artifacts["reranker"] = str(reranker)
     return {
         "python_model": CineMatchModel(),
-        "artifacts": {"factors": str(npz), "config": str(config_path)},
+        "artifacts": artifacts,
         # ship our own package with the model, so serving needs no install (and no Spark)
         "code_paths": [str(PROJECT_ROOT / "src" / "cinematch")],
         "pip_requirements": pip_requirements(),
