@@ -78,3 +78,16 @@ def test_dvcignore_must_exclude_python_caches(tmp_path):
     assert ci.dvcignore_missing(tmp_path) == ["*.pyc"]
     (tmp_path / ".dvcignore").write_text("__pycache__/\n*.pyc\n")
     assert ci.dvcignore_missing(tmp_path) == []
+
+
+def test_model_servers_run_numpy_on_one_thread(tmp_path):
+    assert ci.model_server_threads_missing() == []  # the real docker-compose.yml
+    (tmp_path / "docker-compose.yml").write_text(
+        "x-t: &t\n  OPENBLAS_NUM_THREADS: '1'\n  OMP_NUM_THREADS: '1'\n  MKL_NUM_THREADS: '1'\n"
+        "services:\n"
+        "  model-server:\n    environment:\n      <<: *t\n      A: b\n"
+        "  model-canary:\n    environment:\n      - OPENBLAS_NUM_THREADS=1\n"
+        "      - OMP_NUM_THREADS=4\n"
+    )
+    assert ci.model_server_threads_missing(tmp_path) == [
+        "model-canary: OMP_NUM_THREADS", "model-canary: MKL_NUM_THREADS"]

@@ -211,8 +211,16 @@ Any failure -> **rollback**: canary removed, champion untouched, version tagged 
 directly (real users and histories, bypassing the backend), so one-time start-up costs are paid
 before any user reaches it and never enter the latency it is judged on. The decision then needs
 at least 100 canary requests (a p95 from fewer is mostly the single slowest request); the probe
-budget scales with the 10% canary weight. The first hybrid canary showed why: v6 was rolled back
-at "98 ms vs 23 ms" from 28 cold requests, while the model itself answers in 5 ms (p95) warm.
+budget scales with the 10% canary weight. The model-latency histogram has fine buckets between
+10 and 100 ms, so the p95 the check reads is not rounded to a bucket edge.
+
+**Model servers run numpy on one thread** (`x-numpy-one-thread` in docker-compose.yml, guarded
+by the CI configs step). The hybrid v6 was rolled back twice on latency ("98 ms vs 26 ms") even
+with warm-up and 100 requests. Measuring layer by layer showed why: the pip numpy in the serving
+image starts an OpenBLAS thread per CPU core (20), which is pure overhead for one request of
+100 candidates x 300 trees, and the champion's and canary's thread pools fought over the cores.
+v6 over HTTP next to the champion: p50 94 ms with default threads, 38 ms with one thread; the
+re-ranker itself costs ~8 ms. The latency limit was not changed.
 `make retry-canary TO=6` (or `cycle retry-canary --to 6`) canaries an already registered
 version again - same steps as the DAG - without retraining.
 

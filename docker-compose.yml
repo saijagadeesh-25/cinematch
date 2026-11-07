@@ -20,6 +20,16 @@ name: cinematch
 # (if `id -u` is not 1000: export CM_UID=$(id -u) CM_GID=$(id -g) before docker compose)
 x-runtime-user: &runtime-user "${CM_UID:-1000}:${CM_GID:-1000}"
 
+# model servers: numpy on ONE thread. One request is ~100 candidates x 300 trees - far too
+# small to gain from a thread pool, and the pip numpy's OpenBLAS otherwise starts a thread
+# per CPU core; two servers (champion + canary) then fight over the cores. Measured on the
+# laptop (v6 hybrid, interleaved with the champion): default p50 94 ms -> 1 thread p50 38 ms.
+# CI (configs step) fails if a model server loses these.
+x-numpy-one-thread: &numpy-one-thread
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+
 services:
   mlflow:
     build: ./docker/mlflow
@@ -50,6 +60,7 @@ services:
       mlflow:
         condition: service_healthy
     environment:
+      <<: *numpy-one-thread
       MLFLOW_TRACKING_URI: http://mlflow:5000
       MODEL_ALIAS: ${MODEL_ALIAS:-champion}
       CINEMATCH_KEYRING: /run/secrets/cinematch_keyring   # decrypts the model factors
@@ -76,6 +87,7 @@ services:
       mlflow:
         condition: service_healthy
     environment:
+      <<: *numpy-one-thread
       MLFLOW_TRACKING_URI: http://mlflow:5000
       CINEMATCH_KEYRING: /run/secrets/cinematch_keyring
     secrets: [cinematch_keyring]

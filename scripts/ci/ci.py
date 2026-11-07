@@ -63,6 +63,24 @@ def dvcignore_missing(root: Path = ROOT) -> list[str]:
     return [p for p in DVCIGNORE_REQUIRED if p not in lines]
 
 
+MODEL_SERVERS = ("model-server", "model-canary")
+ONE_THREAD_VARS = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")
+
+
+def model_server_threads_missing(root: Path = ROOT) -> list[str]:
+    """'service: VAR' for every model server not running numpy on one thread (compose)."""
+    import yaml
+
+    services = yaml.safe_load((root / "docker-compose.yml").read_text()).get("services", {})
+    out = []
+    for name in MODEL_SERVERS:
+        env = (services.get(name) or {}).get("environment") or {}
+        if isinstance(env, list):  # "KEY=value" form
+            env = dict(item.split("=", 1) for item in env if "=" in item)
+        out += [f"{name}: {v}" for v in ONE_THREAD_VARS if str(env.get(v)) != "1"]
+    return out
+
+
 def docker_ok() -> bool:
     """docker CLI present *and* the daemon answering."""
     if not shutil.which("docker"):
@@ -119,6 +137,11 @@ def step_configs() -> str:
             raise RuntimeError(f".dvcignore lacks {missing} - Python caches would make DVC "
                                "stages look changed; add those lines")  # fmt: skip
     done.append(f"dvc.yaml ok ({len(stages)} stages)")
+    threads = model_server_threads_missing()
+    if threads:
+        raise RuntimeError(f"model servers must run numpy on one thread, missing: {threads} "
+                           "(see x-numpy-one-thread in docker-compose.yml)")  # fmt: skip
+    done.append("model servers on 1 numpy thread")
     json.loads((ROOT / "monitoring/grafana/dashboards/cinematch.json").read_text())
     done.append("dashboard JSON ok")
     if docker_ok():

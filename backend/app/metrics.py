@@ -29,7 +29,9 @@ MODEL_LATENCY = Histogram(
     "cinematch_model_request_seconds",
     "Latency of calls to the model server",
     ["variant"],
-    buckets=(0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 3),
+    # fine around 10-100 ms: the canary's latency check reads its p95 from these buckets
+    buckets=(0.002, 0.005, 0.01, 0.015, 0.02, 0.025, 0.03, 0.04, 0.05, 0.06, 0.075, 0.1,
+             0.15, 0.25, 0.5, 1, 3),
     registry=REGISTRY,
 )
 MODEL_ERRORS = Counter(
