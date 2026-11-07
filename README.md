@@ -3,6 +3,10 @@
 Personalized movie recommendation (Spark ALS) with semantic movie search, built as an
 end-to-end AIOps pipeline for DA3408. Runs fully on a laptop, no cloud services.
 
+**Documentation:** [architecture](docs/architecture.md) · [HLD](docs/hld.md) ·
+[LLD](docs/lld.md) · [test plan](docs/test_plan.md) · [test report](docs/test_report.md) ·
+[user manual](docs/user_manual.md)
+
 ## Setup
 
 ```bash
@@ -267,7 +271,7 @@ pytest, flake8 and pytest-cov into the active env.
 | Command | What it checks |
 |---|---|
 | `make lint` | flake8 over all Python code |
-| `make test` | 241 tests with line coverage (minimum 85%, `reports/ci/coverage.json`): pipeline stages, retrain triggers, the canary start / promote / rollback / crash-cleanup flows against a real MLflow registry, encryption + tamper detection + backup/restore, the feature store (exact feature values, online/offline skew, weekly pushes), search, backend API incl. privacy rules, and **UI smoke tests** that render every Streamlit page signed in and out (Streamlit AppTest + a fake backend) |
+| `make test` | 242 tests with line coverage (minimum 85%, `reports/ci/coverage.json`): pipeline stages, retrain triggers, the canary start / promote / rollback / crash-cleanup flows against a real MLflow registry, encryption + tamper detection + backup/restore, the feature store (exact feature values, online/offline skew, weekly pushes), search, backend API incl. privacy rules, and **UI smoke tests** that render every Streamlit page signed in and out (Streamlit AppTest + a fake backend) |
 | `make configs` | params.yaml / dvc.yaml, Prometheus + Alertmanager configs and alert-rule unit tests (promtool/amtool in Docker), docker-compose.yml, Grafana JSON |
 | `make dags` | the Airflow DAG file imports cleanly in the `cinematch-airflow` env |
 | `make pipeline-check` | **every DVC stage end to end** on a tiny synthetic dataset in a throwaway folder (MLflow -> SQLite, Qdrant in memory, test embedder), then a second `dvc repro` that must do nothing |
