@@ -48,6 +48,7 @@ def _write(path: Path, header: list[str], rows: list) -> None:
 
 
 def make(out: Path, n_users: int = 400, n_movies: int = 150, seed: int = 7) -> dict:
+    """Write a small synthetic MovieLens + TMDB dataset in the real file formats into `out`."""
     rng = np.random.default_rng(seed)
     movies, links, tmdb, movie_genres = [], [], [], {}
     for m in range(1, n_movies + 1):

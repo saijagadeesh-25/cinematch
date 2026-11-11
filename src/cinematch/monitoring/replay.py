@@ -53,15 +53,18 @@ JOB = "cinematch_replay"
 
 
 class ReplayError(RuntimeError):
+    """A replay week could not be played (bad batch, backend down, nothing left to replay)."""
     pass
 
 
 # ------------------------------------------------------------------ state
 def state_dir(params: dict[str, Any]) -> Path:
+    """Folder with the replay, retrain and canary state files."""
     return resolve_path(params["monitoring"].get("state_dir", "monitoring_state"))
 
 
 def available_weeks(params: dict[str, Any]) -> list[str]:
+    """All replay weeks found in data/replay, oldest first."""
     replay_dir = resolve_path(params["paths"]["replay_dir"])
     weeks = sorted(p.name.split("=", 1)[1] for p in replay_dir.glob("week_start=*") if p.is_dir())
     if not weeks:
@@ -70,11 +73,15 @@ def available_weeks(params: dict[str, Any]) -> list[str]:
 
 
 def load_state(params: dict[str, Any]) -> dict[str, Any]:
+    """Which weeks have been replayed so far."""
     path = state_dir(params) / "replay_state.json"
     return json.loads(path.read_text()) if path.exists() else {"replayed": []}
 
 
 def save_state(params: dict[str, Any], state: dict[str, Any]) -> None:
+    """Save the replay progress (written to a temp file, then renamed, so it is never half-
+    written).
+    """
     path = state_dir(params) / "replay_state.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -83,12 +90,14 @@ def save_state(params: dict[str, Any], state: dict[str, Any]) -> None:
 
 
 def next_week(params: dict[str, Any]) -> str | None:
+    """The oldest week not replayed yet, or None when all 47 are done."""
     done = set(load_state(params)["replayed"])
     return next((w for w in available_weeks(params) if w not in done), None)
 
 
 # ------------------------------------------------------------------ 1. validate
 def validate_batch(batch: pd.DataFrame, catalogue_ids: set[int], week: str) -> dict[str, Any]:
+    """Check one week's ratings before using them; critical failures reject the week."""
     start = datetime.fromisoformat(week).replace(tzinfo=timezone.utc)
     lo, hi = start.timestamp(), (start + timedelta(days=7)).timestamp()
     checks = {
@@ -117,6 +126,9 @@ def validate_batch(batch: pd.DataFrame, catalogue_ids: set[int], week: str) -> d
 
 # ------------------------------------------------------------------ 2. drift
 def drift(batch: pd.DataFrame, reference: dict, catalogue: pd.DataFrame, train_users) -> dict:
+    """How the week differs from training: PSI of ratings and genres, new users and movies, mean
+    rating shift.
+    """
     movie_genres = {int(m): list(g) for m, g in zip(catalogue.movieId, catalogue.genres)}
     seen_movies = set(catalogue.loc[catalogue.n_ratings > 0, "movieId"].astype(int))
     users = batch["userId"].to_numpy()
@@ -204,6 +216,7 @@ def push_features(params: dict[str, Any], week: str) -> dict[str, Any] | None:
 
 
 def push_metrics(record: dict[str, Any], gateway: str) -> None:
+    """Push the week's results to the Pushgateway, where Prometheus and Grafana read them."""
     reg = CollectorRegistry()
     g = lambda name, doc, labels=(): Gauge(name, doc, labels, registry=reg)  # noqa: E731
     week_idx = g("cinematch_replay_week_index", "Index of the last replayed week (1 = first)")
@@ -248,6 +261,9 @@ def push_metrics(record: dict[str, Any], gateway: str) -> None:
 
 
 def replay_week(params: dict[str, Any], week: str, push: bool = True) -> dict[str, Any]:
+    """Play one week as live traffic: validate, measure drift and online hit-rate, push features
+    and metrics.
+    """
     mcfg = params["monitoring"]
     serving = resolve_path(params.get("serving_store", {}).get("dir", "data/serving"))
     sdir = state_dir(params)
@@ -316,6 +332,7 @@ def replay_week(params: dict[str, Any], week: str, push: bool = True) -> dict[st
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI: replay the next week(s), one given week, show status or reset; returns the exit code."""
     parser = argparse.ArgumentParser(description="Replay held-back weeks as live traffic")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--next", action="store_true", help="replay the next week")

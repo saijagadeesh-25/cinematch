@@ -39,6 +39,7 @@ log = get_logger("cinematch.gate")
 
 
 class GateFailedError(RuntimeError):
+    """At least one sanity-gate check failed; the model must not be registered."""
     pass
 
 
@@ -65,6 +66,7 @@ def _user_histories(params: dict[str, Any], users: list[int]) -> dict[int, dict[
 
 
 def run(params: dict[str, Any]) -> dict[str, Any]:
+    """Run the 11 sanity checks on the packaged model, loaded the way serving loads it."""
     import mlflow.pyfunc
 
     gcfg = params.get("gate", {})
@@ -301,6 +303,7 @@ def _finish(params, results, state=None) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point (used by DVC and the MLproject); returns the exit code."""
     parser = argparse.ArgumentParser(description="Pipeline sanity gate for the exported model")
     parser.add_argument("--params", default="params.yaml")
     args = parser.parse_args(argv)

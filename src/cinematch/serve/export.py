@@ -32,6 +32,9 @@ log = get_logger("cinematch.export")
 
 
 def run(params: dict[str, Any]) -> dict[str, Any]:
+    """The export_model stage: package the encrypted factors (and re-ranker) as an MLflow pyfunc
+    model.
+    """
     npz = factors_path(params)
     if not npz.exists():
         raise FileNotFoundError(f"{npz} not found - run the train_final stage first")
@@ -57,6 +60,7 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point (used by DVC and the MLproject); returns the exit code."""
     parser = argparse.ArgumentParser(description="Package the ALS factors as an MLflow pyfunc")
     parser.add_argument("--params", default="params.yaml")
     args = parser.parse_args(argv)

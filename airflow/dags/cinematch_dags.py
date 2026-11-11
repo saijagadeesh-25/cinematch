@@ -59,6 +59,7 @@ def _json_last_line(output: str):
 
 
 def cm(task_id: str, command: str, env: dict | None = None, **kwargs) -> BashOperator:
+    """A BashOperator that runs one project command in the cinematch env, from the repo folder."""
     return BashOperator(
         task_id=task_id,
         bash_command=command,

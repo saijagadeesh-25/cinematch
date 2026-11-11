@@ -46,6 +46,7 @@ def _eval_run_id(params: dict[str, Any]) -> str:
 
 
 def run(params: dict[str, Any]) -> dict[str, Any]:
+    """The train_final stage: refit ALS on all training ratings and save the encrypted factors."""
     keyring = Keyring.load()  # fail now, not after a long Spark fit
     setup_mlflow(params)
     fraction = float(params["train"].get("final_user_fraction", 1.0))
@@ -127,6 +128,7 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point (used by DVC and the MLproject); returns the exit code."""
     parser = argparse.ArgumentParser(description="Refit ALS on the full training history")
     parser.add_argument("--params", default="params.yaml")
     args = parser.parse_args(argv)

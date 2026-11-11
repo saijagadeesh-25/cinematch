@@ -14,11 +14,13 @@ import numpy as np
 
 
 def precision_at_k(recs: Sequence[int], relevant: set[int], k: int) -> float:
+    """Share of the top k that the user liked."""
     hits = sum(1 for item in recs[:k] if item in relevant)
     return hits / k
 
 
 def recall_at_k(recs: Sequence[int], relevant: set[int], k: int) -> float:
+    """Share of the user's liked movies that are in the top k."""
     if not relevant:
         return 0.0
     hits = sum(1 for item in recs[:k] if item in relevant)

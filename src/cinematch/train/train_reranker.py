@@ -58,6 +58,7 @@ DEFAULTS = {"enabled": "auto", "candidates": 100, "users": 30000, "test_share": 
 
 
 def settings(params: dict[str, Any]) -> dict[str, Any]:
+    """The reranker: section of params.yaml with defaults."""
     return {**DEFAULTS, **(params.get("reranker") or {})}
 
 
@@ -138,6 +139,7 @@ def _recs(user: np.ndarray, movie: np.ndarray, score: np.ndarray | None, k: int)
 
 def evaluate(ex: dict, score: np.ndarray, liked: dict[int, set[int]], n_rated: dict[int, int],
              k: int, sparse_max: int) -> dict[str, Any]:  # fmt: skip
+    """Ranking metrics of ALS order vs re-ranked order, for all, sparse and rich users."""
     als = _recs(ex["user"], ex["movie"], None, k)
     hyb = _recs(ex["user"], ex["movie"], score, k)
     out: dict[str, Any] = {}
@@ -154,6 +156,9 @@ def evaluate(ex: dict, score: np.ndarray, liked: dict[int, set[int]], n_rated: d
 
 
 def run(params: dict[str, Any]) -> dict[str, Any]:
+    """The train_reranker stage: learn the trees, compare with ALS on held-out users, save the
+    re-ranker.
+    """
     started = time.perf_counter()
     cfg = settings(params)
     keyring = Keyring.load()
@@ -274,6 +279,7 @@ def _log_mlflow(params: dict[str, Any], cfg: dict[str, Any], report: dict[str, A
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point (used by DVC and the MLproject); returns the exit code."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--params", default="params.yaml")
     args = parser.parse_args(argv)

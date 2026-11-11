@@ -49,6 +49,7 @@ OVERRIDES = {
 
 
 def merge(base: dict, extra: dict) -> dict:
+    """Deep-merge `extra` into `base` (used for the small CI settings)."""
     for key, value in extra.items():
         if isinstance(value, dict):
             base[key] = merge(dict(base.get(key) or {}), value)
@@ -58,6 +59,7 @@ def merge(base: dict, extra: dict) -> dict:
 
 
 def dvc(workdir: Path, *args: str) -> subprocess.CompletedProcess:
+    """Run a DVC command in the throwaway folder with a test keyring and a local MLflow."""
     env = {**os.environ, "SPARK_LOCAL_IP": "127.0.0.1", "DVC_PAGER": "cat",
            # a throwaway keyring: the check never touches the real secrets/keyring.json
            "CINEMATCH_KEYRING": str(workdir / "secrets" / "keyring.json"),
@@ -115,6 +117,7 @@ def check(workdir: Path) -> list[str]:
 
 
 def run(keep: bool = False, workdir: Path | None = None) -> dict:
+    """Build the synthetic data, run `dvc repro` twice and check every output."""
     workdir = workdir or Path(tempfile.mkdtemp(prefix="cinematch-ci-"))
     started = time.perf_counter()
     result = {"workdir": str(workdir), "passed": False, "problems": []}
@@ -163,6 +166,7 @@ def run(keep: bool = False, workdir: Path | None = None) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI: run the pipeline check and print the result."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--keep", action="store_true", help="keep the temporary folder")
     args = parser.parse_args(argv)

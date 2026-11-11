@@ -22,6 +22,10 @@ log = logging.getLogger("cinematch.backend.search")
 
 
 class SemanticSearch:
+    """Semantic movie search: embeds the query and searches the Qdrant collection behind the
+    alias.
+    """
+
     def __init__(self, settings: Settings, client: Any = None, embedder: Any = None):
         self.settings = settings
         self._client = client
@@ -44,6 +48,7 @@ class SemanticSearch:
 
     @property
     def model_name(self) -> str:
+        """Name of the embedding model in use."""
         return self._embedder.model_name if self._embedder else self.settings.search_model
 
     def _index_report(self) -> dict[str, Any]:
@@ -54,6 +59,7 @@ class SemanticSearch:
 
     @property
     def client(self):
+        """The Qdrant client, created on first use."""
         if self._client is None:
             from qdrant_client import QdrantClient
 
@@ -63,6 +69,7 @@ class SemanticSearch:
         return self._client
 
     def ping(self) -> bool:
+        """True when Qdrant answers and the search index exists."""
         if self.problem:
             return False
         try:
@@ -104,12 +111,20 @@ class SemanticSearch:
         return [(int(p.id), float(p.score)) for p in points]
 
     def search(self, text: str, limit: int, genre=None, year_from=None, year_to=None):
+        """Movies closest in meaning to `text`, optionally filtered by genre and years.
+
+        Returns ([(movie_id, similarity)], milliseconds taken).
+        """
         start = time.perf_counter()
         vector = self._embedder.query(text).tolist() if self._embedder else None
         hits = self._query("text", vector, limit, self._filter(genre, year_from, year_to))
         return hits, (time.perf_counter() - start) * 1000
 
     def similar(self, movie_id: int, limit: int, genre=None):
+        """Movies whose description is closest to this movie's (the movie itself left out).
+
+        Returns ([(movie_id, similarity)], milliseconds taken).
+        """
         start = time.perf_counter()
         hits = self._query("similar", int(movie_id), limit, self._filter(genre, None, None))
         return [h for h in hits if h[0] != movie_id], (time.perf_counter() - start) * 1000

@@ -25,6 +25,7 @@ def _epoch(date_str: str) -> int:
 
 
 def ratings_suite(vcfg: dict[str, Any]) -> list:
+    """Great Expectations checks for ratings (ids, rating set, timestamps, row count)."""
     now = int(datetime.now(tz=timezone.utc).timestamp())
     return [
         gxe.ExpectTableRowCountToBeBetween(min_value=1, meta=CRITICAL),
@@ -44,6 +45,7 @@ def ratings_suite(vcfg: dict[str, Any]) -> list:
 
 
 def movies_suite(vcfg: dict[str, Any]) -> list:
+    """Checks for movies (ids unique and not null, titles, genres)."""
     return [
         gxe.ExpectTableRowCountToBeBetween(min_value=1, meta=CRITICAL),
         gxe.ExpectColumnValuesToNotBeNull(column="movieId", meta=CRITICAL),
@@ -58,6 +60,7 @@ def movies_suite(vcfg: dict[str, Any]) -> list:
 
 
 def links_suite(vcfg: dict[str, Any]) -> list:
+    """Checks for links (movieId unique, tmdbId mostly present)."""
     return [
         gxe.ExpectColumnValuesToNotBeNull(column="movieId", meta=CRITICAL),
         gxe.ExpectColumnValuesToBeUnique(column="movieId", meta=CRITICAL),
@@ -68,6 +71,7 @@ def links_suite(vcfg: dict[str, Any]) -> list:
 
 
 def tmdb_suite(vcfg: dict[str, Any]) -> list:
+    """Checks for the TMDB metadata (ids mostly numeric, overviews mostly present)."""
     return [
         gxe.ExpectTableRowCountToBeBetween(min_value=1, meta=CRITICAL),
         gxe.ExpectColumnValuesToNotBeNull(column="id", meta=CRITICAL),

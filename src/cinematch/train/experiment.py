@@ -43,6 +43,7 @@ MOVIES_DATA = "data/processed/movies.parquet"
 
 
 def training_spark(params: dict[str, Any], app_name: str) -> SparkSession:
+    """A Spark session for training, with a checkpoint folder (keeps ALS lineage short)."""
     spark = get_spark(app_name, params.get("spark"))
     ckpt = resolve_path(params["train"].get("checkpoint_dir", "data/tmp/spark-checkpoints"))
     ckpt.mkdir(parents=True, exist_ok=True)

@@ -43,6 +43,7 @@ DAY = 86_400
 
 @dataclass(frozen=True)
 class FeatureConfig:
+    """Settings of the feature definitions (the features: section of params.yaml)."""
     recent_days: int = 28
     top_genres: int = 3
     bayes_prior_weight: float = 50.0
@@ -50,6 +51,7 @@ class FeatureConfig:
 
     @classmethod
     def from_params(cls, params: dict) -> "FeatureConfig":
+        """Build the config from the loaded params.yaml dictionary."""
         f = params.get("features") or {}
         return cls(recent_days=int(f.get("recent_days", 28)),
                    top_genres=int(f.get("top_genres", 3)),

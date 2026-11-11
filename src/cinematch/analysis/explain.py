@@ -66,6 +66,7 @@ DESCRIPTIONS = {
 
 
 def settings(params: dict[str, Any]) -> dict[str, Any]:
+    """The explain: section of params.yaml with defaults."""
     return {**DEFAULTS, **(params.get("explain") or {})}
 
 
@@ -109,6 +110,7 @@ def heldout_examples(params: dict[str, Any], keyring: Keyring) -> tuple[dict, di
 
 
 def subsample_users(ex: dict, n_users: int, seed: int) -> dict:
+    """Keep at most `n_users` users, with all of their candidate rows."""
     users = np.unique(ex["user"])
     if len(users) <= n_users:
         return ex
@@ -136,6 +138,7 @@ def permutation_importance(trees, ex: dict, liked: dict, n_rated: dict, k: int, 
 
 
 def chart(report: dict[str, Any], path: Path) -> Path:
+    """Bar chart of the importance per feature (logged to MLflow)."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -157,6 +160,7 @@ def chart(report: dict[str, Any], path: Path) -> Path:
 
 
 def run(params: dict[str, Any]) -> dict[str, Any]:
+    """Measure the re-ranker's feature importance, write the report and log it to MLflow."""
     started = time.perf_counter()
     cfg = settings(params)
     keyring = Keyring.load()
@@ -210,6 +214,7 @@ def _log_mlflow(params: dict[str, Any], report: dict[str, Any], reports: Path) -
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point (used by DVC and the MLproject); returns the exit code."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--params", default="params.yaml")
     args = parser.parse_args(argv)

@@ -57,6 +57,7 @@ class DecryptionError(RuntimeError):
 
 
 def default_keyring_path() -> Path:
+    """Keyring location: $CINEMATCH_KEYRING, else secrets/keyring.json in the repo."""
     env = os.environ.get("CINEMATCH_KEYRING")
     if env:
         return Path(env)
@@ -66,11 +67,17 @@ def default_keyring_path() -> Path:
 
 
 def key_id(key: bytes) -> str:
+    """Short public id of a key (first characters of its SHA-256), stored in every encrypted
+    file.
+    """
     return hashlib.sha256(key).hexdigest()[:KID_LEN]
 
 
 @dataclass
 class Keyring:
+    """The AES-256 keys: the current one encrypts, all of them can decrypt (so rotation keeps old
+    files readable).
+    """
     current: str
     keys: dict[str, bytes]
     created: dict[str, str] = field(default_factory=dict)
@@ -79,6 +86,7 @@ class Keyring:
     # ---------------------------------------------------------------- files
     @classmethod
     def load(cls, path: str | Path | None = None) -> "Keyring":
+        """Load the keyring file; raise KeyringError with a fix if it is missing or broken."""
         path = Path(path) if path else default_keyring_path()
         try:
             raw = json.loads(path.read_text())
@@ -98,6 +106,7 @@ class Keyring:
 
     @classmethod
     def create(cls, path: str | Path | None = None) -> "Keyring":
+        """Create a new keyring with one random key, readable only by the owner (mode 600)."""
         path = Path(path) if path else default_keyring_path()
         if path.exists():
             raise KeyringError(f"{path} already exists - use `rotate` to add a new key")
@@ -139,6 +148,7 @@ class Keyring:
             tmp.unlink(missing_ok=True)
 
     def key(self, kid: str) -> bytes:
+        """The key with this id; KeyringError if the keyring does not have it."""
         try:
             return self.keys[kid]
         except KeyError:
@@ -161,6 +171,9 @@ def _ring(keyring: Keyring | None) -> Keyring:
 
 # ------------------------------------------------------------------ blob format
 def encrypt(data: bytes, purpose: str, keyring: Keyring | None = None) -> bytes:
+    """Encrypt bytes with AES-256-GCM; `purpose` is authenticated, so a file only opens for its
+    own use.
+    """
     ring = _ring(keyring)
     header = MAGIC + ring.current.encode() + os.urandom(NONCE_LEN)
     nonce = header[-NONCE_LEN:]
@@ -168,10 +181,14 @@ def encrypt(data: bytes, purpose: str, keyring: Keyring | None = None) -> bytes:
 
 
 def is_encrypted(blob: bytes) -> bool:
+    """True if the bytes start with the CineMatch encryption header."""
     return blob[: len(MAGIC)] == MAGIC
 
 
 def decrypt(blob: bytes, purpose: str, keyring: Keyring | None = None) -> bytes:
+    """Decrypt and verify bytes from `encrypt`; any change to the data, header or purpose raises
+    DecryptionError.
+    """
     if not is_encrypted(blob):
         raise DecryptionError("not an encrypted CineMatch artifact")
     head_len = len(MAGIC) + KID_LEN + NONCE_LEN
@@ -202,6 +219,7 @@ def write_encrypted(path: str | Path, data: bytes, purpose: str,
 
 def read_maybe_encrypted(path: str | Path, purpose: str, keyring: Keyring | None = None,
                          allow_plaintext: bool = True) -> bytes:  # fmt: skip
+    """Read a file and decrypt it; plaintext is accepted only when `allow_plaintext` is True."""
     blob = Path(path).read_bytes()
     if is_encrypted(blob):
         return decrypt(blob, purpose, keyring)
@@ -241,9 +259,11 @@ class EncryptingWriter(io.RawIOBase):
         dst.write(self._header)
 
     def writable(self) -> bool:
+        """Always True (file-like object)."""
         return True
 
     def write(self, data) -> int:
+        """Buffer data and encrypt every full 1 MiB chunk as it fills."""
         self._buf += data
         self.bytes_in += len(data)
         while len(self._buf) > CHUNK:  # keep >=1 byte back: the last chunk is the final one
@@ -259,6 +279,7 @@ class EncryptingWriter(io.RawIOBase):
         self._counter += 1
 
     def close(self) -> None:
+        """Encrypt the last chunk with the final flag, so truncation is detectable."""
         if not self.closed:
             self._record(bytes(self._buf), final=True)
             self._buf.clear()
@@ -280,6 +301,7 @@ class DecryptingReader(io.RawIOBase):
         self._buf, self._counter, self._done = b"", 0, False
 
     def readable(self) -> bool:
+        """Always True (file-like object)."""
         return True
 
     def _next(self) -> None:
@@ -305,6 +327,7 @@ class DecryptingReader(io.RawIOBase):
                 raise DecryptionError("unexpected data after the final chunk")
 
     def readinto(self, b) -> int:
+        """Fill `b` with decrypted bytes, decrypting the next chunk when needed."""
         while not self._buf and not self._done:
             self._next()
         n = min(len(b), len(self._buf))
@@ -315,6 +338,7 @@ class DecryptingReader(io.RawIOBase):
 
 def encrypt_file(src: str | Path, dst: str | Path, purpose: str,
                  keyring: Keyring | None = None) -> None:  # fmt: skip
+    """Encrypt a file chunk by chunk into `dst` (stream format, any size)."""
     with open(src, "rb") as fin, open(dst, "wb") as fout:
         writer = EncryptingWriter(fout, purpose, keyring)
         while chunk := fin.read(CHUNK):
@@ -324,6 +348,7 @@ def encrypt_file(src: str | Path, dst: str | Path, purpose: str,
 
 def decrypt_file(src: str | Path, dst: str | Path, purpose: str,
                  keyring: Keyring | None = None) -> None:  # fmt: skip
+    """Decrypt a stream-format file into `dst`, verifying every chunk."""
     with open(src, "rb") as fin, open(dst, "wb") as fout:
         reader = DecryptingReader(fin, purpose, keyring)
         while chunk := reader.read(CHUNK):

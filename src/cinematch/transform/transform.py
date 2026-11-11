@@ -102,6 +102,7 @@ def build_movies(movies: DataFrame, links: DataFrame, tmdb: DataFrame) -> DataFr
 
 
 def add_time_columns(ratings: DataFrame) -> DataFrame:
+    """Add event_ts (UTC) and week_start (Monday) to the ratings."""
     event_ts = F.timestamp_seconds("timestamp")
     return ratings.withColumn("event_ts", event_ts).withColumn(
         "week_start", F.date_trunc("week", event_ts).cast("date")
@@ -116,6 +117,9 @@ def split_by_cutoff(ratings: DataFrame, cutoff_date: str) -> tuple[DataFrame, Da
 
 
 def run(params: dict[str, Any]) -> dict[str, Any]:
+    """The transform stage: clean movies, join TMDB, split ratings at the cutoff and write replay
+    weeks.
+    """
     paths = params["paths"]
     cutoff_date = params["data"]["cutoff_date"]
     spark = get_spark("cinematch-transform", params.get("spark"))
@@ -182,6 +186,7 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point (used by DVC and the MLproject); returns the exit code."""
     parser = argparse.ArgumentParser(description="Clean, enrich and split the interim data")
     parser.add_argument("--params", default="params.yaml")
     args = parser.parse_args(argv)

@@ -28,6 +28,10 @@ EXPLANATIONS = {
 
 
 class RecommenderService:
+    """The backend's business logic: users, recommendations and features, over the stores and the
+    model.
+    """
+
     def __init__(self, catalog: Catalog, history: UserHistory, store: AppStore, model: ModelClient,
                  features: FeatureClient | None = None):  # fmt: skip
         self.catalog = catalog
@@ -37,15 +41,22 @@ class RecommenderService:
         self.features = features
 
     def user_exists(self, user_id: int) -> bool:
+        """True for an existing app profile or a MovieLens user with history."""
         if AppStore.is_app_user(user_id):
             return self.store.get_user(user_id) is not None
         return user_id in self.history
 
     def require_user(self, user_id: int) -> None:
+        """Raise NotFoundError unless the user exists."""
         if not self.user_exists(user_id):
             raise NotFoundError(f"user {user_id} not found")
 
     def for_user(self, user_id: int, k: int) -> RecommendationResponse:
+        """Top-k recommendations for a profile or a MovieLens user.
+
+        App profiles send their app ratings (fold-in); MovieLens users send their id; both exclude
+        everything already rated. Movie features from Feast are added to the answer.
+        """
         self.require_user(user_id)
         new = {r["movie_id"]: r["rating"] for r in self.store.ratings(user_id)}
         if AppStore.is_app_user(user_id):
@@ -60,6 +71,7 @@ class RecommenderService:
         return self._enrich(user_id, answer)
 
     def stateless(self, ratings: dict[int, float], exclude: list[int], k: int):
+        """Recommendations from ratings given in the request, without a profile."""
         answer = self.model.recommend(None, ratings, list(set(exclude) | set(ratings)), k)
         return self._enrich(None, answer)
 
@@ -96,6 +108,9 @@ class RecommenderService:
         }) if (f := found.get(m.movie_id)) else m for m in movies]  # fmt: skip
 
     def user_features(self, user_id: int) -> UserFeatures:
+        """Profile statistics: from Feast for MovieLens users, computed with the same definitions
+        for app profiles.
+        """
         self.require_user(user_id)
         if AppStore.is_app_user(user_id):
             ratings = self.store.ratings(user_id)

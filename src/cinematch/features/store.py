@@ -58,23 +58,28 @@ VIEWS = {"user_stats": ("userId", USER_FEATURES), "movie_stats": ("movieId", MOV
 
 
 class FeatureStoreError(RuntimeError):
+    """The feature store could not be built, loaded or verified."""
     pass
 
 
 def repo_path(params: dict[str, Any]) -> Path:
+    """Folder with the Feast definitions (features.repo in params.yaml)."""
     return resolve_path((params.get("features") or {}).get("repo", "feature_repo"))
 
 
 def online_state_path(params: dict[str, Any]) -> Path:
+    """File that records the last week pushed to the online store."""
     return resolve_path(params["monitoring"].get("state_dir", "monitoring_state")) / \
         "feature_online.json"  # fmt: skip
 
 
 def feast_env() -> dict[str, str]:
+    """Environment for Feast commands, with its telemetry switched off."""
     return {**os.environ, "FEAST_USAGE": "False"}  # no telemetry: everything stays local
 
 
 def get_store(params: dict[str, Any]):
+    """An open Feast FeatureStore for the project's repo."""
     os.environ["FEAST_USAGE"] = "False"
     from feast import FeatureStore
 
@@ -85,6 +90,7 @@ def get_store(params: dict[str, Any]):
 
 
 def feast_apply(params: dict[str, Any]) -> str:
+    """Register the feature definitions with `feast apply` (run through this Python)."""
     repo = repo_path(params)
     store_dir = (repo / "../data/feature_store").resolve()
     store_dir.mkdir(parents=True, exist_ok=True)
@@ -98,6 +104,7 @@ def feast_apply(params: dict[str, Any]) -> str:
 
 # ------------------------------------------------------------------ weekly push
 def replayed_weeks(params: dict[str, Any]) -> list[str]:
+    """Weeks the weekly replay has already played, oldest first."""
     path = resolve_path(params["monitoring"].get("state_dir", "monitoring_state")) / \
         "replay_state.json"  # fmt: skip
     return sorted(json.loads(path.read_text()).get("replayed", [])) if path.exists() else []
@@ -227,6 +234,9 @@ def skew_check(params: dict[str, Any], store, sample: int) -> dict[str, Any]:
 
 # ------------------------------------------------------------------ apply (DVC stage)
 def apply(params: dict[str, Any]) -> dict[str, Any]:
+    """The feature_store stage: register, load the online store, skew-check, then catch up
+    replayed weeks.
+    """
     started = time.perf_counter()
     feast_apply(params)
     t_apply = time.perf_counter() - started
@@ -263,6 +273,7 @@ def apply(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def status(params: dict[str, Any]) -> dict[str, Any]:
+    """Feature store state: last report, last pushed week and how many weeks it lags."""
     path = online_state_path(params)
     report = resolve_path(params["paths"]["reports_dir"]) / "feature_store.json"
     return {
@@ -275,6 +286,7 @@ def status(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI: `apply`, `push-week <week>` or `status`; returns the exit code."""
     parser = argparse.ArgumentParser(description="CineMatch Feast feature store")
     parser.add_argument("command", choices=["apply", "push-week", "status"])
     parser.add_argument("week", nargs="?", help="push-week: replay week (YYYY-MM-DD)")

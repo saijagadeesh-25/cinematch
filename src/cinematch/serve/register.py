@@ -44,6 +44,7 @@ def _alias_version(client: MlflowClient, name: str, alias: str) -> str | None:
 
 
 def run(params: dict[str, Any]) -> dict[str, Any]:
+    """The register stage: register the gated model and give it the challenger alias."""
     if not _gate_passed(params):
         raise RuntimeError("refusing to register: sanity gate did not pass (gate_report.json)")
     setup_mlflow(params)
@@ -101,6 +102,7 @@ def promote(params: dict[str, Any], version: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI: register the new model, or --promote a version to champion; returns the exit code."""
     parser = argparse.ArgumentParser(description="Register the gated model in MLflow")
     parser.add_argument("--params", default="params.yaml")
     parser.add_argument("--promote", metavar="VERSION", help="make VERSION the champion")

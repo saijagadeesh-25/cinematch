@@ -83,6 +83,11 @@ def create_app(
     search: SemanticSearch | None = None,
     features: FeatureClient | None = None,
 ) -> FastAPI:
+    """Build the FastAPI app with all routes, error handlers and metrics.
+
+    Every dependency can be passed in (tests use fakes); by default they are created from the
+    settings when the app starts.
+    """
     settings = settings or get_settings()
 
     @asynccontextmanager

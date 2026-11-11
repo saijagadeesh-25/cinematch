@@ -110,6 +110,7 @@ def feature_store(settings: Settings) -> dict[str, Any]:
 
 
 def active_alerts(settings: Settings) -> dict[str, Any]:
+    """Alerts currently firing in Alertmanager, for the console ({available, alerts})."""
     try:
         resp = httpx.get(
             f"{settings.alertmanager_url}/api/v2/alerts",
@@ -147,6 +148,7 @@ def _mtime(path: Path) -> str | None:
 
 
 def stage_order(repo_dir: Path) -> list[str]:
+    """Stage names in dvc.yaml order (falls back to the known list)."""
     try:
         stages = yaml.safe_load((repo_dir / "dvc.yaml").read_text()).get("stages", {})
         return list(stages)
@@ -155,6 +157,7 @@ def stage_order(repo_dir: Path) -> list[str]:
 
 
 def stages(settings: Settings) -> list[dict[str, Any]]:
+    """Status, last run and metrics of every DVC stage, read from its report file."""
     out = []
     for name in stage_order(settings.repo_dir):
         report_name, flag = STAGE_REPORTS.get(name, (f"{name}_metrics.json", None))
@@ -171,6 +174,7 @@ def stages(settings: Settings) -> list[dict[str, Any]]:
 
 
 def quality_reports(settings: Settings) -> dict[str, Any]:
+    """Data validation summary per table and the sanity-gate checks, for the console."""
     validation = _read_json(settings.reports_dir / "validation" / "raw_validation.json") or {}
     tables = {
         t: {k: v[k] for k in ("success", "n_checks", "critical_failed", "warning_failed")}
@@ -181,17 +185,23 @@ def quality_reports(settings: Settings) -> dict[str, Any]:
 
 
 class MlflowInfo:
+    """Reads runs and registered models from the MLflow server's REST API (no mlflow package)."""
+
     def __init__(self, settings: Settings, transport: httpx.BaseTransport | None = None):
         self.s = settings
         self._http = httpx.Client(base_url=settings.mlflow_url, timeout=3, transport=transport)
 
     def ping(self) -> bool:
+        """True when the MLflow server answers /health."""
         try:
             return self._http.get("/health").status_code == 200
         except httpx.HTTPError:
             return False
 
     def recent_runs(self, limit: int = 15) -> dict[str, Any]:
+        """The latest MLflow runs of the project experiment with status, duration, NDCG and git
+        commit.
+        """
         try:
             exp = self._http.get(
                 "/api/2.0/mlflow/experiments/get-by-name",
@@ -232,6 +242,7 @@ class MlflowInfo:
         return {"available": True, "runs": runs}
 
     def model_versions(self) -> dict[str, Any]:
+        """All registered versions of the model with their aliases, tags and status."""
         try:
             reg = self._http.get(
                 "/api/2.0/mlflow/registered-models/get", params={"name": self.s.model_name}

@@ -41,6 +41,7 @@ POWER_USER_QUANTILE = 0.999  # "outlier" raters: above this share of users by ac
 
 
 def settings(params: dict[str, Any]) -> dict[str, Any]:
+    """The eda: section of params.yaml with defaults (report path, image folder, ALS minimum)."""
     cfg = params.get("eda") or {}
     return {"report": cfg.get("report", "docs/eda.md"),
             "images": cfg.get("images", "docs/images/eda"),
@@ -164,6 +165,7 @@ def analyse(train: pd.DataFrame, replay: pd.DataFrame, movies: pd.DataFrame,
 # ------------------------------------------------------------------ plots
 def plots(m: dict[str, Any], per_user: np.ndarray, per_movie: np.ndarray,
           out_dir: Path) -> list[str]:  # fmt: skip
+    """Draw the five EDA plots into `out_dir`; returns their names."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -355,6 +357,9 @@ real users and are kept (section 3).
 
 # ------------------------------------------------------------------ stage
 def run(params: dict[str, Any]) -> dict[str, Any]:
+    """Run the whole analysis: read the data, compute the numbers, draw the plots, write the
+    report and metrics.
+    """
     started = time.perf_counter()
     cfg = settings(params)
     processed = resolve_path(params["paths"]["processed_dir"])
@@ -388,6 +393,7 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point (used by DVC and the MLproject); returns the exit code."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--params", default="params.yaml")
     args = parser.parse_args(argv)

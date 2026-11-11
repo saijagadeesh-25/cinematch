@@ -34,6 +34,7 @@ COLUMNS = ["userId", "movieId", "rating", "timestamp"]
 
 
 def replay_weeks(replay_dir: Path) -> list[str]:
+    """Replay weeks found in `replay_dir`, oldest first."""
     return sorted(
         p.name.split("=", 1)[1] for p in replay_dir.glob("week_start=*") if p.is_dir()
     )
@@ -86,6 +87,7 @@ def build(
 
 
 def run(params: dict[str, Any]) -> dict[str, Any]:
+    """Build the training ratings: history plus replay weeks up to retrain.through_week."""
     paths = params["paths"]
     through_week = str((params.get("retrain") or {}).get("through_week") or "")
     start = time.perf_counter()
@@ -106,6 +108,7 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point (used by DVC and the MLproject); returns the exit code."""
     parser = argparse.ArgumentParser(description="Assemble the training ratings")
     parser.add_argument("--params", default="params.yaml")
     args = parser.parse_args(argv)

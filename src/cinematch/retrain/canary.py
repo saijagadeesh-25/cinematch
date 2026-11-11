@@ -45,6 +45,7 @@ ERRORS = "cinematch_model_errors_total"
 
 
 class CanaryError(RuntimeError):
+    """A canary step failed (server not healthy, no traffic, bad metrics)."""
     pass
 
 
@@ -97,6 +98,7 @@ def parse_backend_metrics(text: str) -> dict[str, dict[str, Any]]:
 
 
 def live_metrics(backend_url: str) -> dict[str, dict[str, Any]]:
+    """Parse the backend's /metrics into per-variant request, error and latency numbers."""
     try:
         resp = requests.get(f"{backend_url.rstrip('/')}/metrics", timeout=10)
         resp.raise_for_status()
@@ -159,6 +161,7 @@ def load_history(serving_dir) -> dict[int, np.ndarray]:
 
 
 def ask_model(http: requests.Session, url: str, user: int, exclude, k: int) -> list[int]:
+    """Ask one model server directly for a user's top-k (used by the paired test and warm-up)."""
     record = {"user_id": int(user), "ratings_json": "{}",
               "exclude_json": json.dumps([int(m) for m in exclude]), "k": int(k)}  # fmt: skip
     resp = http.post(f"{url.rstrip('/')}/invocations",
@@ -300,6 +303,7 @@ def decide(
 
 # ------------------------------------------------------------------ docker compose
 def compose(*args: str, env: dict[str, str] | None = None, timeout: int = 600) -> None:
+    """Run a `docker compose` command from the repo; raise if it fails."""
     cmd = ["docker", "compose", *args]
     log.info("$ %s", " ".join(cmd))
     result = subprocess.run(
@@ -320,19 +324,23 @@ def set_backend_canary(url: str, weight: float) -> None:
 
 
 def start_canary_server() -> None:
+    """Start (or recreate) the model-canary container serving the challenger alias."""
     compose("--profile", "canary", "up", "-d", "--no-deps", "--force-recreate", *WAIT,
             "model-canary")  # fmt: skip
 
 
 def stop_canary_server() -> None:
+    """Stop and remove the model-canary container."""
     compose("--profile", "canary", "rm", "--stop", "--force", "model-canary")
 
 
 def restart_champion_server() -> None:
+    """Recreate model-server so it loads the current champion alias."""
     compose("up", "-d", "--no-deps", "--force-recreate", *WAIT, "model-server")
 
 
 def wait_for(url: str, path: str = "/ping", timeout_s: float = 120) -> None:
+    """Wait until `url` + `path` answers, or raise after `timeout_s` seconds."""
     deadline = time.time() + timeout_s
     while time.time() < deadline:
         try:

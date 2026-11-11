@@ -25,6 +25,7 @@ log = logging.getLogger("cinematch.backend.model")
 
 @dataclass
 class ModelAnswer:
+    """What the model server answered for one request, and which variant answered."""
     strategy: str
     movie_ids: list[int]
     scores: list[float]
@@ -33,12 +34,15 @@ class ModelAnswer:
 
 
 class ModelClient:
+    """Calls the MLflow model server(s) over REST and splits traffic between champion and canary."""
+
     def __init__(self, settings: Settings, transport: httpx.BaseTransport | None = None):
         self.settings = settings
         self._http = httpx.Client(timeout=settings.model_timeout_s, transport=transport)
         self._rng = random.Random()
 
     def close(self) -> None:
+        """Close the HTTP connection pool."""
         self._http.close()
 
     def _pick(self) -> tuple[str, str]:
@@ -48,6 +52,7 @@ class ModelClient:
         return "stable", s.model_url
 
     def ping(self, variant: str = "stable") -> bool:
+        """True when the given model server (stable or canary) answers /ping."""
         url = self.settings.canary_model_url if variant == "canary" else self.settings.model_url
         if not url:
             return False
@@ -63,6 +68,11 @@ class ModelClient:
         exclude: list[int],
         k: int,
     ) -> ModelAnswer:
+        """Ask a model server for k movies.
+
+        Sends one row (user_id, ratings_json, exclude_json, k) to /invocations. Any failure (down,
+        timeout, bad answer) raises ModelUnavailableError, which the API returns as 503.
+        """
         variant, url = self._pick()
         record = {
             "user_id": int(user_id) if user_id is not None else -1,

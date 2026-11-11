@@ -56,6 +56,9 @@ class SideData:
     def build(cls, item_ids: np.ndarray, vector_ids: np.ndarray, vectors: np.ndarray,
               movie_genres: dict[int, list[str]], genre_names: list[str],
               movie_features: dict[int, dict[str, float]]) -> "SideData":  # fmt: skip
+        """Per-movie side data (normalised description vectors, genres, movie features) for these
+        movies.
+        """
         items = IdIndex(item_ids)
         dim = vectors.shape[1] if vectors.ndim == 2 else 0
         emb = np.zeros((len(items), dim), dtype=np.float32)
@@ -125,6 +128,7 @@ class TreeEnsemble:
 
     @classmethod
     def from_sklearn(cls, model) -> "TreeEnsemble":
+        """Export a fitted HistGradientBoostingClassifier to flat arrays."""
         parts = {k: [] for k in ("feature", "threshold", "missing_left", "left", "right",
                                  "is_leaf", "value")}  # fmt: skip
         roots, offset = [], 0
@@ -146,6 +150,7 @@ class TreeEnsemble:
 
     @property
     def n_trees(self) -> int:
+        """Number of trees."""
         return len(self.roots)
 
     CHUNK = 2048  # rows per pass: memory = CHUNK x trees x ~40 bytes, whatever len(x) is
@@ -173,6 +178,7 @@ class TreeEnsemble:
         return self.value[node].sum(axis=1)
 
     def arrays(self) -> dict[str, np.ndarray]:
+        """The ensemble as named arrays, for saving in the npz file."""
         return {"t_baseline": np.array(self.baseline), "t_feature": self.feature,
                 "t_threshold": self.threshold, "t_missing_left": self.missing_left,
                 "t_left": self.left, "t_right": self.right, "t_is_leaf": self.is_leaf,
@@ -180,17 +186,20 @@ class TreeEnsemble:
 
     @classmethod
     def from_arrays(cls, d) -> "TreeEnsemble":
+        """Rebuild the ensemble from saved arrays."""
         return cls(float(d["t_baseline"]), d["t_feature"], d["t_threshold"], d["t_missing_left"],
                    d["t_left"], d["t_right"], d["t_is_leaf"], d["t_value"], d["t_roots"])
 
 
 # ------------------------------------------------------------------ the re-ranker
 class RerankerError(RuntimeError):
+    """The saved re-ranker does not fit this code (other features)."""
     pass
 
 
 @dataclass
 class Reranker:
+    """The trained re-ranker with its side data and whether it is switched on."""
     enabled: bool
     n_candidates: int
     trees: TreeEnsemble
@@ -207,6 +216,7 @@ class Reranker:
         return cand_rows[order], score[order]
 
     def save(self, path: str | Path, keyring=None) -> Path:
+        """Save everything into one encrypted npz file (purpose model-reranker)."""
         import io
         import json
 
@@ -221,6 +231,7 @@ class Reranker:
 
     @classmethod
     def load(cls, path: str | Path, keyring=None) -> "Reranker":
+        """Load and decrypt a saved re-ranker; refuses one trained on other features."""
         import io
         import json
 

@@ -20,6 +20,7 @@ from cinematch.train.scoring import IdIndex
 
 
 def build_als(als_params: dict[str, Any]) -> ALS:
+    """A Spark ALS estimator configured from the als: params."""
     return ALS(
         userCol="userId",
         itemCol="movieId",
@@ -51,6 +52,7 @@ def prepare_ratings(ratings: DataFrame, als_params: dict[str, Any]) -> DataFrame
 
 
 def fit_als(ratings: DataFrame, als_params: dict[str, Any]) -> ALSModel:
+    """Fit ALS on the ratings (turned into implicit preferences when configured)."""
     return build_als(als_params).fit(prepare_ratings(ratings, als_params))
 
 
@@ -76,6 +78,7 @@ def _collect_factors(df: DataFrame) -> tuple[np.ndarray, np.ndarray]:
 
 
 def to_factor_model(model: ALSModel) -> FactorModel:
+    """Collect the user and movie factors from Spark into numpy."""
     user_ids, user_mat = _collect_factors(model.userFactors)
     item_ids, item_mat = _collect_factors(model.itemFactors)
     return FactorModel(IdIndex(user_ids), user_mat, IdIndex(item_ids), item_mat)
@@ -97,4 +100,5 @@ def restrict_items(factors: FactorModel, allowed: set[int]) -> FactorModel:
 
 
 def candidate_items(item_counts: dict[int, int], min_ratings: int) -> set[int]:
+    """Movies with at least `min_ratings` ratings - the only ones ALS may recommend."""
     return {item for item, n in item_counts.items() if n >= min_ratings}

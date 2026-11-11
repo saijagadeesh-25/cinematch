@@ -28,6 +28,7 @@ from cinematch.security.crypto import (
 
 
 def cmd_init(args) -> dict:
+    """Create the keyring if there is none (an existing one is never overwritten)."""
     path = default_keyring_path()
     if path.exists():
         ring = Keyring.load(path)
@@ -41,6 +42,7 @@ def cmd_init(args) -> dict:
 
 
 def cmd_rotate(args) -> dict:
+    """Add a new key and make it current; old keys stay for old files."""
     ring = Keyring.load()
     old = ring.current
     new = ring.rotate()
@@ -48,6 +50,7 @@ def cmd_rotate(args) -> dict:
 
 
 def cmd_list(args) -> dict:
+    """Key ids and creation dates (never the keys themselves)."""
     ring = Keyring.load()
     return {"path": str(ring.path), "current": ring.current,
             "keys": [{"id": kid, "created": ring.created.get(kid, ""),
@@ -55,6 +58,7 @@ def cmd_list(args) -> dict:
 
 
 def cmd_check(args) -> dict:
+    """Check the keyring: loads, file mode 600, and an encrypt/decrypt/tamper round trip works."""
     ring = Keyring.load()
     problems = []
     if ring.loose_permissions():
@@ -75,6 +79,7 @@ COMMANDS = {"init": cmd_init, "rotate": cmd_rotate, "list": cmd_list, "check": c
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI: init, rotate, list or check; returns the exit code."""
     parser = argparse.ArgumentParser(description="Manage the CineMatch encryption keyring")
     parser.add_argument("command", choices=COMMANDS)
     args = parser.parse_args(argv)

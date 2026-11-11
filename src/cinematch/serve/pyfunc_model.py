@@ -70,12 +70,16 @@ def _json(value: Any, name: str, expected: type):
 
 
 class CineMatchModel(mlflow.pyfunc.PythonModel):
+    """The MLflow pyfunc wrapper that `mlflow models serve` runs."""
+
     def load_context(self, context) -> None:
+        """Load the factors, config and re-ranker from the model's artifacts (decrypting them)."""
         config = RecommenderConfig.from_json(context.artifacts["config"])
         self.recommender = Recommender(context.artifacts["factors"], config,
                                        context.artifacts.get("reranker"))  # fmt: skip
 
     def predict(self, context, model_input: pd.DataFrame, params=None) -> pd.DataFrame:
+        """One recommendation per input row (user_id, ratings_json, exclude_json, k)."""
         if not isinstance(model_input, pd.DataFrame):
             model_input = pd.DataFrame(model_input)
         rows = []

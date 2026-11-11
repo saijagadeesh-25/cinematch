@@ -45,20 +45,24 @@ def safe(fn, *args, **kwargs):
 
 
 def star_label(r: float) -> str:
+    """A rating as text, e.g. "4.5 ★"."""
     return f"{r:.1f} ★"
 
 
 def when(iso: str | None) -> str:
+    """An ISO timestamp as local date and time, or "—" when missing."""
     if not iso:
         return "—"
     return datetime.fromisoformat(iso).astimezone().strftime("%d %b %Y, %H:%M")
 
 
 def current_user() -> dict | None:
+    """The signed-in (or loaded MovieLens) user, or None."""
     return st.session_state.get("user")
 
 
 def refresh_user() -> None:
+    """Reload the current user from the backend, e.g. after a rating changed their count."""
     user = current_user()
     if user:
         fresh = safe(api.user, user["user_id"])
@@ -80,6 +84,7 @@ def my_ratings() -> dict[int, float]:
 
 
 def ratings_changed() -> None:
+    """Forget cached ratings and taste after a rating was saved or removed."""
     st.session_state.pop("_ratings", None)
     st.session_state.pop("_taste", None)
     refresh_user()
@@ -102,6 +107,7 @@ def my_taste() -> dict | None:
 
 
 def taste_line(f: dict | None) -> str:
+    """One-line taste summary for the sidebar (average, share liked, top genres); "" if unknown."""
     if not f or f.get("source") == "unavailable" or not f.get("n_ratings"):
         return ""
     genres = ", ".join(f.get("top_genres") or []) or "–"
@@ -126,6 +132,7 @@ def start_session(session: dict, remember: bool) -> None:
 
 
 def sign_out(call_backend: bool = True) -> None:
+    """Sign out: end the backend session (unless it already expired) and clear the browser state."""
     if call_backend and st.session_state.get("token"):
         try:
             api.logout()
@@ -169,6 +176,7 @@ def go_to(page: str, **state) -> None:
 
 
 def rate_popover(movie: dict, key: str, current: float | None) -> None:
+    """The "☆ Rate" button and its popover with a star slider; saves through the API."""
     user = current_user()
     if not user:
         return
@@ -184,6 +192,7 @@ def rate_popover(movie: dict, key: str, current: float | None) -> None:
 
 def movie_card(movie: dict, key_prefix: str, rank: int | None = None,
                score: float | None = None, similar: bool = True) -> None:  # fmt: skip
+    """One movie card: poster, details, rating button and "More like this"."""
     key = f"{key_prefix}-{movie['movie_id']}"
     mine = my_ratings().get(movie["movie_id"])
     with st.container(border=True):
@@ -198,6 +207,7 @@ def movie_card(movie: dict, key_prefix: str, rank: int | None = None,
 
 def movie_grid(movies: list[dict], key_prefix: str, ranked: bool = False,
                scored: bool = False, similar: bool = True) -> None:  # fmt: skip
+    """Movie cards in two columns."""
     cols = st.columns(2)
     for i, movie in enumerate(movies):
         with cols[i % 2]:
@@ -207,6 +217,7 @@ def movie_grid(movies: list[dict], key_prefix: str, ranked: bool = False,
 
 # ------------------------------------------------------------------ sidebar: profile
 def sidebar() -> None:
+    """Sidebar: service status, sign up / sign in / MovieLens demo user, taste summary, sign out."""
     st.sidebar.title("🎬 CineMatch")
     health = None
     try:
@@ -296,6 +307,7 @@ def sidebar() -> None:
 
 # ------------------------------------------------------------------ pages
 def page_recommendations() -> None:
+    """Recommendations page (welcome page when nobody is signed in)."""
     user = current_user()
     if not user:
         st.header("Welcome to CineMatch 🎬")
@@ -340,6 +352,7 @@ def page_recommendations() -> None:
 
 
 def page_rate() -> None:
+    """Rate movies page: popular movies, title search and genre filter."""
     st.header("Rate movies")
     if not current_user():
         st.info("👈 Create or load a profile in the sidebar first, then rate movies you have "
@@ -372,6 +385,7 @@ EXAMPLE_QUERIES = [
 
 
 def page_discover() -> None:
+    """Discover page: semantic search by description, filters and "More like this"."""
     st.header("Discover movies")
     st.caption("Describe the kind of movie you want in your own words - we match it against "
                "the plot, genres and title of every movie (semantic search).")  # fmt: skip
@@ -419,6 +433,7 @@ def page_discover() -> None:
 
 
 def page_my_ratings() -> None:
+    """My ratings page: every rating with a Remove button."""
     st.header("My ratings")
     user = current_user()
     if not user:
@@ -457,6 +472,7 @@ def stage_seconds(m: dict | None) -> float | None:
 
 
 def stage_summary(stage: str, m: dict | None) -> str:
+    """One-line summary of a stage's report for the console table ("" if not applicable)."""
     if not m:
         return ""
     try:
@@ -520,6 +536,7 @@ def stage_summary(stage: str, m: dict | None) -> str:
 
 
 def page_pipeline() -> None:
+    """Pipeline console: pipeline, models, monitoring, feature store and retraining tabs."""
     st.header("Pipeline console")
     st.caption(
         f"[MLflow]({MLFLOW_UI}) · [Grafana]({GRAFANA_UI}) · [Prometheus]({PROMETHEUS_UI}) · "
@@ -541,6 +558,9 @@ def page_pipeline() -> None:
 
 
 def pipeline_tab() -> None:
+    """Console tab with service health, stage table, throughput, speed, feature importance and
+    checks.
+    """
     health = safe(api.health)
     if health:
         c = st.columns(5)
@@ -603,6 +623,7 @@ def pipeline_tab() -> None:
 
 
 def models_tab() -> None:
+    """Console tab with the model registry and recent MLflow runs."""
     st.subheader("Model registry")
     models = safe(api.pipeline_models)
     if models and models["available"]:
@@ -628,6 +649,7 @@ def models_tab() -> None:
 
 
 def monitoring_section() -> None:
+    """Firing alerts and the weekly replay charts (drift, hit-rate, batch size)."""
     alerts = safe(api.pipeline_alerts)
     if alerts and alerts["available"]:
         if alerts["alerts"]:
@@ -717,6 +739,7 @@ OUTCOMES = {"promoted": "✅ promoted", "rolled_back": "↩️ rolled back",
 
 
 def retraining_section() -> None:
+    """Retrain state, the active canary and the history of canary decisions."""
     data = safe(api.pipeline_retraining, 20)
     if not data:
         return
@@ -781,6 +804,7 @@ def retraining_section() -> None:
 
 
 def page_help() -> None:
+    """Help page: a short version of the user manual."""
     st.header("How to use CineMatch")
     st.markdown("""
 **1 · Pick a profile (sidebar).**

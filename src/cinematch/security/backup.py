@@ -70,10 +70,14 @@ LIVE_SERVICES = {"mlflow": 5000, "backend": 8000}  # write to the backed-up file
 
 
 class BackupError(RuntimeError):
+    """A backup could not be created, verified, found or restored."""
     pass
 
 
 def settings(params: dict[str, Any]) -> dict[str, Any]:
+    """The security: section of params.yaml with defaults (sources, backup folder, how many to
+    keep).
+    """
     return {**DEFAULTS, **(params.get("security") or {})}
 
 
@@ -133,6 +137,7 @@ def _backup_files(cfg: dict[str, Any], root: Path) -> list[Path]:
 
 
 def find(cfg: dict[str, Any], name: str = "latest") -> Path:
+    """Path of a backup by name, or the newest one for "latest"."""
     files = _backup_files(cfg, PROJECT_ROOT)
     if name == "latest":
         if not files:
@@ -150,6 +155,11 @@ def find(cfg: dict[str, Any], name: str = "latest") -> Path:
 # ------------------------------------------------------------------ create
 def create(params: dict[str, Any], verify_after: bool = True, root: Path | None = None,
            keyring: Keyring | None = None) -> dict[str, Any]:  # fmt: skip
+    """Create an encrypted backup of the configured sources and (by default) verify it end to end.
+
+    The tar stream is encrypted while it is written, so no plaintext copy touches the disk. SQLite
+    databases are copied with SQLite's online-backup API first.
+    """
     cfg = settings(params)
     root = root or PROJECT_ROOT
     ring = keyring or Keyring.load()
@@ -215,6 +225,7 @@ class _BytesReader:
         self._data, self._pos = data, 0
 
     def read(self, n: int = -1) -> bytes:
+        """Read up to n bytes (all of the rest for n < 0)."""
         end = len(self._data) if n < 0 else self._pos + n
         chunk, self._pos = self._data[self._pos:end], min(end, len(self._data))
         return chunk
@@ -338,6 +349,7 @@ def restore(params: dict[str, Any], name: str = "latest", target: str | None = N
 
 # ------------------------------------------------------------------ list / prune / metrics
 def list_backups(params: dict[str, Any]) -> list[dict[str, Any]]:
+    """All backups with their manifest details, oldest first."""
     out = []
     for f in _backup_files(settings(params), PROJECT_ROOT):
         meta_file = f.with_suffix(".json")
@@ -348,6 +360,7 @@ def list_backups(params: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def prune(params: dict[str, Any]) -> dict[str, Any]:
+    """Delete the oldest backups so that only the newest `keep_backups` remain."""
     cfg = settings(params)
     keep = max(1, int(cfg["keep_backups"]))
     files = _backup_files(cfg, PROJECT_ROOT)
@@ -360,6 +373,7 @@ def prune(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def push_metrics(meta: dict[str, Any], gateway: str) -> bool:
+    """Push the last backup's time and size to the Pushgateway (for the BackupStale alert)."""
     from prometheus_client import CollectorRegistry, Gauge, push_to_gateway
 
     reg = CollectorRegistry()
@@ -378,6 +392,7 @@ def push_metrics(meta: dict[str, Any], gateway: str) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI: create, verify, list, prune or restore; returns the exit code."""
     parser = argparse.ArgumentParser(description="Encrypted CineMatch backups")
     parser.add_argument("command", choices=["create", "verify", "list", "prune", "restore"])
     parser.add_argument("name", nargs="?", default="latest", help="backup name or 'latest'")

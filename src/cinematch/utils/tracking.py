@@ -22,6 +22,7 @@ log = get_logger("cinematch.tracking")
 
 
 class TrackingUnavailableError(RuntimeError):
+    """The MLflow tracking server cannot be reached."""
     pass
 
 
@@ -60,6 +61,7 @@ RUN_DEFINING_PATHS = ("src", "params.yaml", "dvc.yaml", "pyproject.toml")
 
 
 def git_info() -> dict[str, str]:
+    """Git commit, branch and whether run-defining files have uncommitted changes."""
     status = _git("status", "--porcelain", "--untracked-files=no", "--", *RUN_DEFINING_PATHS)
     return {
         "git_commit": _git("rev-parse", "HEAD"),
@@ -83,6 +85,9 @@ def dvc_out_hash(out_path: str, lock_file: str = "dvc.lock") -> str | None:
 
 
 def standard_tags(params: dict[str, Any], train_data_path: str) -> dict[str, str]:
+    """Tags put on every MLflow run: git commit, DVC hash of the training data, dates, Python
+    version.
+    """
     tags = git_info()
     tags.update(
         {

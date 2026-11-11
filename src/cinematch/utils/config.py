@@ -38,6 +38,7 @@ RERANKER_FILE = "reranker.npz.enc"  # hybrid re-ranker + its side data (train_re
 
 
 def training_data_path(params: dict[str, Any]) -> Path:
+    """Path of the assembled training ratings (output of training_set)."""
     return resolve_path(params["paths"]["processed_dir"]) / "training_ratings.parquet"
 
 

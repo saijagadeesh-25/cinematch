@@ -22,18 +22,22 @@ from cinematch.utils.config import FACTORS_FILE, PROJECT_ROOT, RERANKER_FILE, re
 
 
 def factors_path(params: dict[str, Any]) -> Path:
+    """Path of the encrypted final ALS factors."""
     return resolve_path(params["paths"].get("model_dir", "models")) / FACTORS_FILE
 
 
 def pyfunc_dir(params: dict[str, Any]) -> Path:
+    """Folder of the packaged MLflow model."""
     return resolve_path(params["paths"].get("model_dir", "models")) / "cinematch_pyfunc"
 
 
 def reranker_path(params: dict[str, Any]) -> Path:
+    """Path of the encrypted re-ranker."""
     return resolve_path(params["paths"].get("model_dir", "models")) / RERANKER_FILE
 
 
 def build_config(params: dict[str, Any]) -> RecommenderConfig:
+    """Serving settings (ALS parameters, k limits, candidate count) from params.yaml."""
     als, serve = params["als"], params.get("serve", {})
     return RecommenderConfig(
         implicit_prefs=bool(als.get("implicit_prefs", False)),
@@ -90,6 +94,7 @@ def input_example(npz_path: Path) -> pd.DataFrame:
 
 
 def pip_requirements() -> list[str]:
+    """Exact package versions the served model needs (no Spark)."""
     return [
         f"mlflow=={mlflow.__version__}",
         f"numpy=={np.__version__}",
@@ -99,6 +104,9 @@ def pip_requirements() -> list[str]:
 
 
 def model_kwargs(params: dict[str, Any], config_path: Path) -> dict[str, Any]:
+    """Arguments for mlflow.pyfunc.save/log_model: the model class, artifacts, code and
+    requirements.
+    """
     npz = factors_path(params)
     artifacts = {"factors": str(npz), "config": str(config_path)}
     reranker = reranker_path(params)

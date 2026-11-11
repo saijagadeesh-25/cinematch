@@ -7,6 +7,9 @@ from __future__ import annotations
 
 
 class AppError(Exception):
+    """Base of all expected errors; turned into {"error": {code, message, request_id}} with its
+    status.
+    """
     status_code = 500
     code = "internal_error"
 
@@ -16,6 +19,7 @@ class AppError(Exception):
 
 
 class NotFoundError(AppError):
+    """Unknown user or movie (404)."""
     status_code = 404
     code = "not_found"
 
@@ -35,11 +39,13 @@ class ForbiddenError(AppError):
 
 
 class TooManyAttemptsError(AppError):
+    """Too many wrong PINs: the profile is locked for a while (429)."""
     status_code = 429
     code = "too_many_attempts"
 
 
 class BadRequestError(AppError):
+    """Input passed validation but makes no sense, e.g. year_from after year_to (400)."""
     status_code = 400
     code = "bad_request"
 
@@ -59,5 +65,6 @@ class SearchUnavailableError(AppError):
 
 
 class StoreUnavailableError(AppError):
+    """The app database (SQLite) cannot be used (503)."""
     status_code = 503
     code = "store_unavailable"

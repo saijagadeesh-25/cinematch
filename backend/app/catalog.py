@@ -19,6 +19,10 @@ POSTER_BASE = "https://image.tmdb.org/t/p/w342"
 
 
 class Catalog:
+    """The movie catalogue (data/serving/movies.parquet) held in memory for lookups and title
+    search.
+    """
+
     def __init__(self, serving_dir: Path):
         path = serving_dir / "movies.parquet"
         if not path.exists():
@@ -38,15 +42,21 @@ class Catalog:
         return int(movie_id) in self._df.index
 
     def get(self, movie_id: int) -> Movie | None:
+        """One movie by id, or None if it is not in the catalogue."""
         if movie_id not in self:
             return None
         return _to_movie(self._df.loc[int(movie_id)])
 
     def many(self, movie_ids: list[int]) -> dict[int, Movie]:
+        """Movies by id as {id: Movie}; unknown ids are left out."""
         known = [m for m in movie_ids if m in self]
         return {int(m): _to_movie(row) for m, row in self._df.loc[known].iterrows()}
 
     def search(self, query: str, limit: int, genre: str | None = None) -> tuple[list[Movie], int]:
+        """Movies whose title contains `query` (case-insensitive), optionally in one genre.
+
+        Returns (first `limit` matches, most rated first; total number of matches).
+        """
         q = query.strip().lower()
         df = self._df
         if q:
@@ -58,11 +68,13 @@ class Catalog:
         return [_to_movie(row) for _, row in df.iterrows()], total
 
     def popular(self, limit: int, exclude: set[int] | None = None) -> list[Movie]:
+        """The `limit` most-rated movies (ties by average rating), skipping the ids in `exclude`."""
         exclude = exclude or set()
         ids = [int(m) for m in self._popular if int(m) not in exclude][:limit]
         return [_to_movie(self._df.loc[m]) for m in ids]
 
     def genres(self) -> list[str]:
+        """All genre names in the catalogue, sorted."""
         return sorted({g for gs in self._df["genres"] for g in gs})
 
 
@@ -106,6 +118,7 @@ class UserHistory:
         return bool(i < len(self.user_ids) and self.user_ids[i] == user_id)
 
     def get(self, user_id: int) -> dict[int, float]:
+        """A MovieLens user's training ratings as {movie_id: rating}; {} for an unknown user."""
         i = np.searchsorted(self.user_ids, user_id)
         if i >= len(self.user_ids) or self.user_ids[i] != user_id:
             return {}

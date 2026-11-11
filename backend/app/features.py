@@ -33,6 +33,12 @@ USER_VIEW, MOVIE_VIEW = "user_stats", "movie_stats"
 
 
 class FeatureClient:
+    """Reads user and movie features from the Feast online store, in the backend process.
+
+    Never raises to the caller: if Feast is unavailable it returns nothing and the API answers
+    without the feature fields.
+    """
+
     def __init__(self, repo: Path):
         self.repo = Path(repo)
         self._store = None
@@ -64,9 +70,11 @@ class FeatureClient:
 
     @property
     def error(self) -> str | None:
+        """Why the feature store is unavailable, or None when it works."""
         return self._error
 
     def ping(self) -> bool:
+        """True when the Feast online store can be opened."""
         return self._get() is not None
 
     def _lookup(self, view: str, key: str, ids: list[int], cols: list[str]) -> dict[int, dict]:
@@ -100,10 +108,12 @@ class FeatureClient:
 
     # ------------------------------------------------------------ public
     def user(self, user_id: int) -> dict[str, Any] | None:
+        """Online features of one user, or None if unknown or unavailable."""
         return self._lookup(USER_VIEW, "userId", [user_id],
                             feature_logic.USER_FEATURES).get(int(user_id))  # fmt: skip
 
     def movies(self, movie_ids: list[int]) -> dict[int, dict[str, Any]]:
+        """Online features of several movies in one lookup, as {movie_id: features}."""
         ids = list(dict.fromkeys(int(m) for m in movie_ids))
         return self._lookup(MOVIE_VIEW, "movieId", ids, feature_logic.MOVIE_FEATURES)
 

@@ -30,6 +30,9 @@ def weeks_after(replayed: list[str], week: str | None) -> int:
 
 
 def is_running(state: dict[str, Any], now: datetime | None = None) -> bool:
+    """True if a retrain is marked running and started less than STALE_RUN_HOURS ago (an older
+    one is treated as crashed).
+    """
     if not state.get("running"):
         return False
     started = state.get("started_at")
@@ -122,6 +125,7 @@ def new_alerts(alerts: list[dict[str, Any]], state: dict[str, Any]) -> list[dict
 
 # ------------------------------------------------------------------ state file
 def load_json(path: Path, default: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Read a JSON file, or return `default` if it is missing or broken."""
     try:
         return json.loads(path.read_text())
     except (OSError, ValueError):
@@ -129,6 +133,7 @@ def load_json(path: Path, default: dict[str, Any] | None = None) -> dict[str, An
 
 
 def save_json(path: Path, data: dict[str, Any]) -> None:
+    """Write JSON safely: to a temp file first, then rename."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2))
@@ -136,6 +141,7 @@ def save_json(path: Path, data: dict[str, Any]) -> None:
 
 
 def append_jsonl(path: Path, record: dict[str, Any]) -> None:
+    """Append one record as a line to a JSON-lines history file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(record) + "\n")

@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS ratings (
 
 
 class AppStore:
+    """The app's own SQLite database: profiles, PIN hashes, sessions and ratings."""
+
     def __init__(self, db_path: Path):
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self.db_path = db_path
@@ -81,9 +83,11 @@ class AppStore:
 
     @staticmethod
     def is_app_user(user_id: int) -> bool:
+        """App profile ids start at 10,000,000; lower ids are MovieLens users."""
         return user_id >= APP_USER_ID_START
 
     def create_user(self, name: str, pin: str) -> dict:
+        """Create a profile with a hashed PIN and return it."""
         now = datetime.now(timezone.utc).isoformat()
         with self._conn() as conn:
             cur = conn.execute("INSERT INTO users(name, created_at, pin_hash) VALUES (?, ?, ?)",
@@ -115,6 +119,7 @@ class AppStore:
             return "locked" if locked else "wrong"
 
     def create_session(self, user_id: int) -> tuple[str, str]:
+        """Start a 30-day session; returns (token, expiry). Only the token's SHA-256 is stored."""
         token = secrets.token_urlsafe(32)
         now = datetime.now(timezone.utc)
         expires = (now + timedelta(days=SESSION_DAYS)).isoformat()
@@ -125,6 +130,7 @@ class AppStore:
         return token, expires
 
     def session_user(self, token: str) -> int | None:
+        """The profile a token belongs to, or None if unknown or expired."""
         with self._conn() as conn:
             row = conn.execute("SELECT user_id, expires_at FROM sessions WHERE token_hash = ?",
                                (_sha256(token),)).fetchone()  # fmt: skip
@@ -133,19 +139,23 @@ class AppStore:
         return int(row["user_id"])
 
     def delete_session(self, token: str) -> None:
+        """Sign out: forget the token."""
         with self._conn() as conn:
             conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_sha256(token),))
 
     def get_user(self, user_id: int) -> dict | None:
+        """One profile as a dict, or None."""
         with self._conn() as conn:
             row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
             return dict(row) if row else None
 
     def count_users(self) -> int:
+        """Number of app profiles (exported as a metric)."""
         with self._conn() as conn:
             return int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
 
     def upsert_rating(self, user_id: int, movie_id: int, rating: float) -> None:
+        """Save a rating, replacing an earlier rating of the same movie."""
         now = datetime.now(timezone.utc).isoformat()
         with self._conn() as conn:
             conn.execute(
@@ -156,6 +166,7 @@ class AppStore:
             )
 
     def delete_rating(self, user_id: int, movie_id: int) -> bool:
+        """Remove a rating; False if there was none."""
         with self._conn() as conn:
             cur = conn.execute(
                 "DELETE FROM ratings WHERE user_id = ? AND movie_id = ?", (user_id, movie_id)
@@ -163,6 +174,7 @@ class AppStore:
             return cur.rowcount > 0
 
     def ratings(self, user_id: int) -> list[dict]:
+        """All ratings of a profile, newest first."""
         with self._conn() as conn:
             rows = conn.execute(
                 "SELECT movie_id, rating, rated_at FROM ratings WHERE user_id = ? "
@@ -172,6 +184,7 @@ class AppStore:
             return [dict(r) for r in rows]
 
     def ping(self) -> bool:
+        """True when the database answers a query."""
         try:
             with self._conn() as conn:
                 conn.execute("SELECT 1")
@@ -185,12 +198,14 @@ def _sha256(text: str) -> str:
 
 
 def hash_pin(pin: str) -> str:
+    """PBKDF2-SHA256 hash of a PIN with a random salt, stored as one string."""
     salt = secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac("sha256", pin.encode(), salt, PBKDF2_ROUNDS)
     return f"pbkdf2_sha256${PBKDF2_ROUNDS}${salt.hex()}${digest.hex()}"
 
 
 def verify_pin(pin: str, stored: str) -> bool:
+    """Check a PIN against a stored hash in constant time."""
     try:
         _, rounds, salt, digest = stored.split("$")
         check = hashlib.pbkdf2_hmac("sha256", pin.encode(), bytes.fromhex(salt), int(rounds))

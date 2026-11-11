@@ -49,6 +49,9 @@ HEADLINE = [
 
 
 def run(params: dict[str, Any]) -> dict[str, Any]:
+    """The train_eval stage: fit ALS and popularity on older ratings, evaluate on the newest
+    weeks, log to MLflow.
+    """
     keyring = Keyring.load()  # fail early, before Spark work
     setup_mlflow(params)  # fail early if the server is down, before Spark work
     fraction = float(params["train"].get("user_fraction", 1.0))
@@ -79,6 +82,7 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point (used by DVC and the MLproject); returns the exit code."""
     parser = argparse.ArgumentParser(description="Train ALS on the train window and evaluate it")
     parser.add_argument("--params", default="params.yaml")
     args = parser.parse_args(argv)

@@ -45,6 +45,7 @@ def build_history(ratings: pd.DataFrame) -> dict[str, np.ndarray]:
 
 
 def build_catalogue(movies: pd.DataFrame, ratings: pd.DataFrame) -> pd.DataFrame:
+    """Movie details plus rating count and average, for the backend's catalogue."""
     stats = ratings.groupby("movieId")["rating"].agg(n_ratings="count", avg_rating="mean")
     out = movies[MOVIE_COLUMNS].merge(stats, left_on="movieId", right_index=True, how="left")
     out["n_ratings"] = out["n_ratings"].fillna(0).astype(np.int64)
@@ -54,6 +55,9 @@ def build_catalogue(movies: pd.DataFrame, ratings: pd.DataFrame) -> pd.DataFrame
 
 
 def run(params: dict[str, Any]) -> dict[str, Any]:
+    """The serving_store stage: write the catalogue and the users' histories (CSR) for the
+    backend.
+    """
     processed = resolve_path(params["paths"]["processed_dir"])
     out_dir = resolve_path(params.get("serving_store", {}).get("dir", "data/serving"))
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -93,6 +97,7 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point (used by DVC and the MLproject); returns the exit code."""
     parser = argparse.ArgumentParser(description="Build catalogue + user history for the backend")
     parser.add_argument("--params", default="params.yaml")
     args = parser.parse_args(argv)

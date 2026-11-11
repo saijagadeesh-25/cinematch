@@ -42,6 +42,7 @@ EXPECTED_DAGS = 5  # weekly, alert_watch, retrain, revert_champion, backup
 
 
 class Skip(Exception):
+    """A CI step that cannot run here (e.g. no Docker) - reported as skipped, not failed."""
     pass
 
 
@@ -58,6 +59,7 @@ DVCIGNORE_REQUIRED = ("__pycache__/", "*.pyc")
 
 
 def dvcignore_missing(root: Path = ROOT) -> list[str]:
+    """Lines .dvcignore must have but doesn't (Python caches would make DVC see code changes)."""
     path = root / ".dvcignore"
     lines = {ln.strip() for ln in path.read_text().splitlines()} if path.exists() else set()
     return [p for p in DVCIGNORE_REQUIRED if p not in lines]
@@ -92,6 +94,7 @@ def docker_ok() -> bool:
 
 
 def sh(cmd: list[str], timeout: int = 1800, cwd: Path = ROOT, **kw) -> str:
+    """Run a command and return its output; raise with the output if it fails."""
     res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, **kw)
     out = (res.stdout + res.stderr).strip()
     if res.returncode:
@@ -100,6 +103,7 @@ def sh(cmd: list[str], timeout: int = 1800, cwd: Path = ROOT, **kw) -> str:
 
 
 def step_lint() -> str:
+    """CI step lint: flake8 over all Python code."""
     try:
         import flake8  # noqa: F401
     except ImportError:
@@ -110,6 +114,7 @@ def step_lint() -> str:
 
 
 def step_test() -> str:
+    """CI step test: pytest with line coverage, failing below the minimum."""
     try:
         import pytest_cov  # noqa: F401
     except ImportError:
@@ -125,6 +130,9 @@ def step_test() -> str:
 
 
 def step_configs() -> str:
+    """CI step configs: dvc.yaml, compose, Prometheus/Alertmanager configs and alert-rule tests,
+    Grafana JSON, project rules.
+    """
     import yaml
 
     done = []
@@ -161,6 +169,7 @@ def step_configs() -> str:
 
 
 def step_dags() -> str:
+    """CI step dags: the Airflow DAG file imports without errors and defines the expected DAGs."""
     if not Path(AIRFLOW_PY).exists():
         raise Skip(f"Airflow env not found ({AIRFLOW_PY}); set CINEMATCH_AIRFLOW_PYTHON")
     code = ("from airflow.dag_processing.dagbag import DagBag; "
@@ -174,6 +183,7 @@ def step_dags() -> str:
 
 
 def step_pipeline() -> str:
+    """CI step pipeline: all DVC stages on synthetic data, then a no-op second run."""
     sys.path.insert(0, str(ROOT / "scripts" / "ci"))
     import pipeline_check
 
@@ -214,10 +224,14 @@ def pushed_files(lines: list[str], repo: Path = ROOT) -> set[str] | None:
 
 
 def needs_pipeline(files: set[str] | None) -> bool:
+    """True when the push touches files that can change the pipeline (or the file list is
+    unknown).
+    """
     return files is None or any(f == p or f.startswith(p) for f in files for p in PIPELINE_PATHS)
 
 
 def git_commit() -> str:
+    """Short hash of HEAD, for the CI report."""
     try:
         return sh(["git", "rev-parse", "--short", "HEAD"])
     except Exception:  # noqa: BLE001
@@ -225,6 +239,7 @@ def git_commit() -> str:
 
 
 def main(argv: list[str]) -> int:
+    """Run the CI steps (all, or the ones named) and write reports/ci/ci_report.json."""
     fail_fast = "--fail-fast" in argv
     if "--pre-push" in argv:
         files = pushed_files(sys.stdin.read().splitlines())

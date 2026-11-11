@@ -69,6 +69,7 @@ class IdIndex:
         return int(key) in self._pos
 
     def position(self, key: int) -> int:
+        """Row of one id (KeyError if unknown)."""
         return self._pos[int(key)]
 
     def positions(self, keys: Iterable[int]) -> np.ndarray:

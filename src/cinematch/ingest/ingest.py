@@ -145,6 +145,7 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point (used by DVC and the MLproject); returns the exit code."""
     parser = argparse.ArgumentParser(description="Ingest raw CSVs into Parquet (data/interim)")
     parser.add_argument("--params", default="params.yaml")
     args = parser.parse_args(argv)

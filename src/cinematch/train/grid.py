@@ -54,6 +54,9 @@ def _run_name(als: dict[str, Any]) -> str:
 
 
 def run(params: dict[str, Any]) -> pd.DataFrame:
+    """Train and evaluate every combination in the grid: section on a user sample; each is an
+    MLflow run.
+    """
     setup_mlflow(params)
     gcfg = params["grid"]
     fraction = float(gcfg.get("user_fraction", 0.2))
@@ -115,6 +118,7 @@ def run(params: dict[str, Any]) -> pd.DataFrame:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point (used by DVC and the MLproject); returns the exit code."""
     parser = argparse.ArgumentParser(description="ALS hyperparameter grid with MLflow")
     parser.add_argument("--params", default="params.yaml")
     args = parser.parse_args(argv)

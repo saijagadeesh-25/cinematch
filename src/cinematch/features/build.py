@@ -41,6 +41,7 @@ RATING_COLUMNS = ["userId", "movieId", "rating", "timestamp"]
 
 
 def features_dir(params: dict[str, Any]) -> Path:
+    """Folder of the offline feature store (features.dir in params.yaml)."""
     return resolve_path((params.get("features") or {}).get("dir", "data/features"))
 
 
@@ -78,6 +79,7 @@ def load_ratings(paths: list[Path]) -> pd.DataFrame:
 
 
 def load_genres(params: dict[str, Any]) -> pd.Series:
+    """Genres of every movie as a Series indexed by movieId."""
     movies = pd.read_parquet(resolve_path(params["paths"]["processed_dir"]) / "movies.parquet",
                              columns=["movieId", "genres"])  # fmt: skip
     genres = movies["genres"].apply(lambda g: [str(x) for x in g] if g is not None else [])
@@ -91,6 +93,7 @@ def _as_of_arg(as_of: datetime) -> datetime:
 
 def compute_all(ratings: pd.DataFrame, genres: pd.Series, as_of: datetime,
                 cfg: FeatureConfig) -> tuple[pd.DataFrame, pd.DataFrame]:  # fmt: skip
+    """User and movie features as of `as_of`, stamped with that time for Feast."""
     users = user_features(ratings, genres, _as_of_arg(as_of), cfg)
     movies = movie_features(ratings, _as_of_arg(as_of), cfg)
     stamp = pd.Timestamp(as_of)
@@ -120,6 +123,7 @@ def check(users: pd.DataFrame, movies: pd.DataFrame) -> list[str]:
 
 
 def run(params: dict[str, Any]) -> dict[str, Any]:
+    """Build the offline feature snapshot, check it and write the Parquet files and report."""
     started = time.perf_counter()
     cfg = FeatureConfig.from_params(params)
     as_of = snapshot_time(params)
@@ -152,6 +156,7 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point (used by DVC and the MLproject); returns the exit code."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--params", default="params.yaml")
     args = parser.parse_args(argv)

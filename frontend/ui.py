@@ -47,6 +47,7 @@ h1, h2, h3 {letter-spacing: -0.01em;}
 
 
 def inject_css() -> None:
+    """Add the app's CSS (cards, badges, poster tiles) to the page."""
     st.markdown(CSS, unsafe_allow_html=True)
 
 
@@ -57,6 +58,7 @@ def _tile_colour(movie_id: int) -> str:
 
 
 def year_text(year) -> str:
+    """" (1999)" for a valid year, "" otherwise."""
     try:
         return f" ({int(year)})" if year is not None else ""
     except (TypeError, ValueError):
@@ -64,6 +66,7 @@ def year_text(year) -> str:
 
 
 def poster_html(movie: dict) -> str:
+    """The poster image, or a coloured tile with the title when there is no poster."""
     title = html.escape(movie.get("title", "")) + year_text(movie.get("year"))
     url = movie.get("poster_url") or ""
     img = ""
@@ -76,6 +79,9 @@ def poster_html(movie: dict) -> str:
 
 def card_html(movie: dict, rank: int | None = None, score: float | None = None,
               my_rating: float | None = None) -> str:  # fmt: skip
+    """HTML of a movie card: poster, title, genres, rating, recent activity and badges (rank, %
+    match, your rating).
+    """
     title = html.escape(movie.get("title", "")) + year_text(movie.get("year"))
     rank_html = f'<span class="cm-rank">#{rank}</span>' if rank else ""
     chips = "".join(f'<span class="cm-chip">{html.escape(g)}</span>'

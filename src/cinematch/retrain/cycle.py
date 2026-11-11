@@ -55,22 +55,28 @@ class Ctx:
 
     @property
     def rcfg(self) -> dict[str, Any]:
+        """The retrain: section of params.yaml."""
         return self.params.get("retrain", {})
 
     @property
     def ccfg(self) -> dict[str, Any]:
+        """The canary: section of params.yaml."""
         return self.params["canary"]
 
     def retrain_state(self) -> dict[str, Any]:
+        """Retrain state: the champion's last training week and whether a retrain is running."""
         return load_json(self.retrain_file, {"champion_through_week": "", "running": False})
 
     def canary_state(self) -> dict[str, Any]:
+        """State of the current canary (active, versions, start time)."""
         return load_json(self.canary_file, {"active": False})
 
     def replayed(self) -> list[str]:
+        """Replay weeks played so far, oldest first."""
         return sorted(load_json(self.state_dir / "replay_state.json", {"replayed": []})["replayed"])
 
     def replay_records(self) -> list[dict[str, Any]]:
+        """One record per replayed week from replay_history.jsonl."""
         path = self.state_dir / "replay_history.jsonl"
         if not path.exists():
             return []
@@ -85,6 +91,7 @@ class Ctx:
 
 # ------------------------------------------------------------------ helpers
 def run_cmd(cmd: list[str], timeout: int = 3600) -> subprocess.CompletedProcess:
+    """Run a command in the repo, logging it; returns the finished process."""
     log.info("$ %s", " ".join(cmd))
     return subprocess.run(cmd, cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=timeout)
 
@@ -132,6 +139,7 @@ def fetch_retrain_alerts(url: str) -> list[dict[str, Any]]:
 
 
 def registry(ctx: Ctx):
+    """MLflow client and the registered model name."""
     from mlflow import MlflowClient
 
     from cinematch.utils.tracking import setup_mlflow
@@ -141,6 +149,7 @@ def registry(ctx: Ctx):
 
 
 def alias_version(client, name: str, alias: str) -> str | None:
+    """Version behind a registry alias, or None when the alias is not set."""
     from mlflow.exceptions import MlflowException
 
     try:
@@ -150,6 +159,7 @@ def alias_version(client, name: str, alias: str) -> str | None:
 
 
 def drop_alias(client, name: str, alias: str) -> None:
+    """Remove a registry alias if it exists."""
     from mlflow.exceptions import MlflowException
 
     try:
@@ -160,6 +170,9 @@ def drop_alias(client, name: str, alias: str) -> None:
 
 # ------------------------------------------------------------------ commands
 def cmd_decide(ctx: Ctx, args) -> dict[str, Any]:
+    """Decide whether to retrain now (drift, hit-rate, model age, alerts, cooldown) and log the
+    decision.
+    """
     records = ctx.replay_records()
     alerts = (fetch_retrain_alerts(ctx.rcfg.get("alertmanager_url", "http://127.0.0.1:9093"))
               if args.alerts else [])  # fmt: skip
@@ -178,6 +191,7 @@ def cmd_decide(ctx: Ctx, args) -> dict[str, Any]:
 
 
 def cmd_watch_alerts(ctx: Ctx, args) -> dict[str, Any]:
+    """Start one retrain per new firing alert labelled action=retrain."""
     state = ctx.retrain_state()
     alerts = fetch_retrain_alerts(ctx.rcfg.get("alertmanager_url", "http://127.0.0.1:9093"))
     fresh = triggers.new_alerts(alerts, state)
@@ -193,6 +207,7 @@ def cmd_watch_alerts(ctx: Ctx, args) -> dict[str, Any]:
 
 
 def cmd_prepare(ctx: Ctx, args) -> dict[str, Any]:
+    """Start a retrain: mark it running and set retrain.through_week to the last replayed week."""
     state = ctx.retrain_state()
     if triggers.is_running(state) and not args.force:
         raise RuntimeError(f"another retrain started at {state['started_at']} is still running")
@@ -215,6 +230,7 @@ def cmd_prepare(ctx: Ctx, args) -> dict[str, Any]:
 
 
 def cmd_finish_retrain(ctx: Ctx, args) -> dict[str, Any]:
+    """After `dvc repro`: commit params.yaml and dvc.lock, push the data, record the new version."""
     reg = load_json(resolve_path(ctx.params["paths"]["reports_dir"]) / "register.json")
     if not reg.get("version"):
         raise RuntimeError("reports/register.json has no version - did dvc repro finish?")
@@ -239,6 +255,7 @@ def cmd_finish_retrain(ctx: Ctx, args) -> dict[str, Any]:
 
 
 def cmd_canary_start(ctx: Ctx, args) -> dict[str, Any]:
+    """Serve the challenger next to the champion, warm it up, then give it a share of traffic."""
     client, name = registry(ctx)
     champion = alias_version(client, name, "champion")
     challenger = alias_version(client, name, "challenger")
@@ -265,6 +282,7 @@ def cmd_canary_start(ctx: Ctx, args) -> dict[str, Any]:
 
 
 def cmd_canary_evaluate(ctx: Ctx, args) -> dict[str, Any]:
+    """Check the canary (traffic, errors, latency, paired hit-rate) and record the decision."""
     state = ctx.canary_state()
     if not state.get("active"):
         raise RuntimeError("no active canary")
@@ -351,6 +369,7 @@ def _finish(ctx: Ctx, state: dict[str, Any], outcome: str, reason: str) -> dict[
 
 
 def cmd_promote(ctx: Ctx, args) -> dict[str, Any]:
+    """Make the challenger the champion without downtime and remove the canary."""
     from cinematch.serve.register import promote
 
     state = ctx.canary_state()
@@ -380,6 +399,7 @@ def cmd_promote(ctx: Ctx, args) -> dict[str, Any]:
 
 
 def cmd_rollback(ctx: Ctx, args) -> dict[str, Any]:
+    """Stop the canary and keep the champion; record why."""
     state = ctx.canary_state()
     if not state.get("active"):
         raise RuntimeError("no active canary to roll back")
@@ -529,6 +549,7 @@ def cmd_cleanup(ctx: Ctx, args) -> dict[str, Any]:
 
 
 def cmd_status(ctx: Ctx, args) -> dict[str, Any]:
+    """Retrain and canary state plus the last decision, as JSON."""
     decisions = ctx.state_dir / "retrain_decisions.jsonl"
     last = decisions.read_text().splitlines()[-1] if decisions.exists() else None
     return {"retrain": ctx.retrain_state(), "canary": ctx.canary_state(),
@@ -553,6 +574,7 @@ COMMANDS = {
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI for all retrain / canary steps (see COMMANDS); returns the exit code."""
     parser = argparse.ArgumentParser(description="CineMatch retrain / canary steps")
     parser.add_argument("command", choices=sorted(COMMANDS))
     parser.add_argument("--params", default="params.yaml")

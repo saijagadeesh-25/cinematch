@@ -21,6 +21,9 @@ from pyspark.sql import functions as F
 
 @dataclass
 class PopularityModel:
+    """Movies ranked by Bayesian average rating - the baseline and the fallback for unknown
+    users.
+    """
     item_ids: np.ndarray  # movieIds, sorted by score (best first)
     scores: np.ndarray  # Bayesian average rating, same order
     counts: np.ndarray  # number of ratings, same order
@@ -47,10 +50,12 @@ class PopularityModel:
         return np.array([lookup.get(int(m), self.global_mean) for m in movie_ids])
 
     def counts_by_item(self) -> dict[int, int]:
+        """Number of ratings per movie."""
         return dict(zip(self.item_ids.tolist(), self.counts.tolist()))
 
 
 def fit_popularity(ratings: DataFrame, prior_votes: int = 50) -> PopularityModel:
+    """Bayesian average v/(v+m)*R + m/(v+m)*C per movie, best first (m = prior_votes)."""
     stats = ratings.groupBy("movieId").agg(F.count("*").alias("v"), F.avg("rating").alias("R"))
     pdf: pd.DataFrame = stats.toPandas()
     if pdf.empty:

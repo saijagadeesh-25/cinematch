@@ -141,6 +141,9 @@ def check_referential_integrity(ratings, movies) -> dict[str, Any]:
 
 
 def run(params: dict[str, Any]) -> dict[str, Any]:
+    """The validate stage: run the suites and the referential check; critical failures stop the
+    pipeline.
+    """
     paths = params["paths"]
     vcfg = params.get("validation", {})
     spark = get_spark("cinematch-validate", params.get("spark"))
@@ -195,6 +198,7 @@ def run(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point (used by DVC and the MLproject); returns the exit code."""
     parser = argparse.ArgumentParser(description="Validate interim tables with Great Expectations")
     parser.add_argument("--params", default="params.yaml")
     args = parser.parse_args(argv)

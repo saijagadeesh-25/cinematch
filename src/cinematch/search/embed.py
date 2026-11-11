@@ -45,10 +45,12 @@ EXAMPLE_QUERIES = [
 
 
 def vectors_path(params: dict[str, Any]) -> Path:
+    """Where the movie vectors are written (search.vectors in params.yaml)."""
     return resolve_path(params["search"].get("vectors", VECTORS))
 
 
 def document(title: str, year, genres, overview) -> str:
+    """The text embedded for a movie: "Title (year). Genres. Overview"."""
     head = f"{title} ({int(year)})" if pd.notna(year) else str(title)
     parts = [head]
     genres = [g for g in (genres if genres is not None else []) if g != "(no genres listed)"]
@@ -60,6 +62,7 @@ def document(title: str, year, genres, overview) -> str:
 
 
 def load_movies(params: dict[str, Any]) -> pd.DataFrame:
+    """The movies to embed, in movieId order."""
     path = resolve_path(params["paths"]["processed_dir"]) / "movies.parquet"
     cols = ["movieId", "title", "year", "genres", "overview"]
     movies = pd.read_parquet(path, columns=cols).sort_values("movieId").reset_index(drop=True)
@@ -69,6 +72,9 @@ def load_movies(params: dict[str, Any]) -> pd.DataFrame:
 
 
 def self_retrieval(movies: pd.DataFrame, vectors: np.ndarray, embedder, n: int, seed: int):
+    """Quality check: search with each sampled movie's own overview and count how often that
+    movie comes first.
+    """
     has = movies.index[movies["overview"].fillna("").str.len() > 40].to_numpy()
     sample = np.random.default_rng(seed).permutation(has)[:n]
     if len(sample) == 0:
@@ -80,6 +86,9 @@ def self_retrieval(movies: pd.DataFrame, vectors: np.ndarray, embedder, n: int, 
 
 
 def genre_overlap(movies: pd.DataFrame, vectors: np.ndarray, n: int, seed: int, k: int = 10):
+    """Quality check: average share of a movie's 10 nearest neighbours that share a genre with
+    it.
+    """
     genres = [set(g if g is not None else []) - {"(no genres listed)"}
               for g in movies["genres"]]  # fmt: skip
     idx = [i for i in np.random.default_rng(seed + 1).permutation(len(movies)) if genres[i]][:n]
@@ -94,6 +103,7 @@ def genre_overlap(movies: pd.DataFrame, vectors: np.ndarray, n: int, seed: int, 
 
 
 def example_results(movies, vectors, embedder, k: int = 5) -> dict[str, list[str]]:
+    """Top titles for a few example queries, kept in the report for a quick look."""
     out = {}
     for q in EXAMPLE_QUERIES:
         best = np.argsort(-(vectors @ embedder.query(q)))[:k]
@@ -102,6 +112,9 @@ def example_results(movies, vectors, embedder, k: int = 5) -> dict[str, list[str
 
 
 def run(params: dict[str, Any]) -> dict[str, Any]:
+    """The embed_movies stage: embed every movie, run the quality checks, save the vectors and
+    report.
+    """
     scfg = params["search"]
     movies = load_movies(params)
     start = time.perf_counter()
@@ -185,6 +198,7 @@ def _log_run(params, metrics, examples, standard_tags) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point (used by DVC and the MLproject); returns the exit code."""
     parser = argparse.ArgumentParser(description="Embed movie descriptions")
     parser.add_argument("--params", default="params.yaml")
     args = parser.parse_args(argv)

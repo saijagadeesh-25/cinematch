@@ -40,6 +40,7 @@ class BadRequestError(ValueError):
 
 @dataclass
 class RecommenderConfig:
+    """Serving settings that must match training (ALS parameters) plus request limits."""
     implicit_prefs: bool = True
     alpha: float = 10.0
     implicit_center: float = 3.0
@@ -53,16 +54,19 @@ class RecommenderConfig:
 
     @classmethod
     def from_json(cls, path: str | Path) -> "RecommenderConfig":
+        """Load the config saved next to the model (unknown keys are ignored)."""
         data = json.loads(Path(path).read_text())
         known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
         return cls(**known)
 
     def to_json(self, path: str | Path) -> None:
+        """Save the config as JSON (packaged with the model)."""
         Path(path).write_text(json.dumps(asdict(self), indent=2))
 
 
 @dataclass
 class Recommendation:
+    """Result of one request: strategy, movie ids, scores and how many ratings were used."""
     strategy: str  # "als" | "fold_in" | "popularity"
     movie_ids: list[int]
     scores: list[float]
@@ -70,6 +74,10 @@ class Recommendation:
 
 
 class Recommender:
+    """Recommendations with numpy only: ALS, fold-in for new users, popularity, plus the optional
+    re-ranker.
+    """
+
     def __init__(self, factors_path: str | Path, config: RecommenderConfig,
                  reranker_path: str | Path | None = None):  # fmt: skip
         self.config = config
@@ -127,6 +135,7 @@ class Recommender:
 
     @property
     def rank(self) -> int:
+        """Number of latent factors (64)."""
         return int(self.item_factors.shape[1])
 
     def _check_factors(self) -> None:
@@ -150,6 +159,11 @@ class Recommender:
         k: int | None = None,
         exclude: Iterable[int] = (),
     ) -> Recommendation:
+        """Top-k movies for a request.
+
+        Uses fold-in when ratings of known movies are given, the trained vector for a known user_id,
+        and popularity otherwise. Rated and excluded movies are never returned.
+        """
         k = self._check_k(k)
         ratings = self._check_ratings(ratings or {})
         excluded = {int(m) for m in exclude} | set(ratings)
@@ -165,6 +179,7 @@ class Recommender:
         return self.popular(k, excluded)
 
     def popular(self, k: int, exclude: Iterable[int] = ()) -> Recommendation:
+        """The k best movies by Bayesian average, skipping `exclude`."""
         excluded = set(exclude)
         ids, scores = [], []
         for m, s in zip(self.pop_ids, self.pop_scores):

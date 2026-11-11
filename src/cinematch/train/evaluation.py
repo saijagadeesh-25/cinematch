@@ -53,6 +53,9 @@ class EvalData:
 
 
 def prepare_eval_data(ratings: DataFrame, params: dict[str, Any]) -> EvalData:
+    """Split ratings in time (before / after train.val_start) and collect each user's liked
+    movies in the evaluation weeks.
+    """
     tcfg, ecfg = params["train"], params["eval"]
     threshold = float(ecfg.get("relevance_threshold", 4.0))
     spark = ratings.sparkSession

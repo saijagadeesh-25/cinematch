@@ -33,6 +33,7 @@ PREFIX = "movies_"
 
 
 def connect(url: str):
+    """A Qdrant client for a URL (":memory:" gives an in-process instance for tests)."""
     from qdrant_client import QdrantClient
 
     if url == ":memory:":
@@ -41,6 +42,7 @@ def connect(url: str):
 
 
 def file_md5(path) -> str:
+    """MD5 of a file, used to name the collection after the vectors it holds."""
     h = hashlib.md5()
     with open(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
@@ -49,6 +51,7 @@ def file_md5(path) -> str:
 
 
 def alias_target(client, alias: str) -> str | None:
+    """Collection the alias points to, or None."""
     for a in client.get_aliases().aliases:
         if a.alias_name == alias:
             return a.collection_name
@@ -56,6 +59,7 @@ def alias_target(client, alias: str) -> str | None:
 
 
 def payloads(movies: pd.DataFrame) -> list[dict[str, Any]]:
+    """Per-movie payloads stored next to the vectors (title, year, genres) for filtering."""
     out = []
     for r in movies.itertuples(index=False):
         genres = [str(g) for g in (r.genres if r.genres is not None else [])
@@ -72,6 +76,7 @@ def payloads(movies: pd.DataFrame) -> list[dict[str, Any]]:
 
 def build(client, ids: np.ndarray, vectors: np.ndarray, movies: pd.DataFrame, name: str,
           batch: int = 1000) -> None:  # fmt: skip
+    """Create a collection and upload all vectors and payloads in batches."""
     from qdrant_client import models
 
     if client.collection_exists(name):
@@ -91,6 +96,7 @@ def build(client, ids: np.ndarray, vectors: np.ndarray, movies: pd.DataFrame, na
 
 
 def verify(client, name: str, ids: np.ndarray, vectors: np.ndarray, n: int = 50) -> dict:
+    """Check the new collection: right number of points, and sampled movies find themselves."""
     count = client.count(name, exact=True).count
     if count != len(ids):
         raise RuntimeError(f"{name} holds {count} points, expected {len(ids)}")
@@ -106,6 +112,7 @@ def verify(client, name: str, ids: np.ndarray, vectors: np.ndarray, n: int = 50)
 
 
 def switch_alias(client, alias: str, new: str) -> str | None:
+    """Point the alias at the new collection in one step (blue/green); returns the old one."""
     from qdrant_client import models
 
     old = alias_target(client, alias)
@@ -129,6 +136,9 @@ def cleanup(client, alias: str, current: str, previous: str | None, keep: int) -
 
 
 def run(params: dict[str, Any], client=None) -> dict[str, Any]:
+    """The search_index stage: build a new collection, verify it, switch the alias, drop old
+    collections.
+    """
     scfg = params["search"]
     alias = scfg.get("alias", "movies")
     path = vectors_path(params)
@@ -179,6 +189,7 @@ def rollback(params: dict[str, Any], client=None) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI: build the index, or --rollback to the previous collection; returns the exit code."""
     parser = argparse.ArgumentParser(description="Load movie vectors into Qdrant")
     parser.add_argument("--params", default="params.yaml")
     parser.add_argument("--rollback", action="store_true", help="alias -> previous collection")

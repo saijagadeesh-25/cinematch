@@ -15,13 +15,13 @@ stages:
       nfiles: 3
     - path: src/cinematch/ingest
       hash: md5
-      md5: 156bdaeb3ad3962bd87aac3ec398e4e5.dir
-      size: 5751
+      md5: 944121dbfc380587aea482ac25b8db6a.dir
+      size: 5842
       nfiles: 2
     - path: src/cinematch/utils
       hash: md5
-      md5: e65674e6c73a78b58f20234920ca6ffc.dir
-      size: 8192
+      md5: a71f265a7e18b64ee02b99fa61903842.dir
+      size: 8524
       nfiles: 4
     params:
       params.yaml:
@@ -60,13 +60,13 @@ stages:
       nfiles: 54
     - path: src/cinematch/utils
       hash: md5
-      md5: e65674e6c73a78b58f20234920ca6ffc.dir
-      size: 8192
+      md5: a71f265a7e18b64ee02b99fa61903842.dir
+      size: 8524
       nfiles: 4
     - path: src/cinematch/validate
       hash: md5
-      md5: bc0a42f0c59af5db9db2405351510176.dir
-      size: 10840
+      md5: 3235c3156cd0570c30e2bd6f395fd5ee.dir
+      size: 11365
       nfiles: 3
     params:
       params.yaml:
@@ -98,13 +98,13 @@ stages:
       size: 9566
     - path: src/cinematch/transform
       hash: md5
-      md5: 9237d49b24c43c42175093f85a715d95.dir
-      size: 7676
+      md5: 4a9264dfe57bb6d0c0aaf3fa4f541b7b.dir
+      size: 7953
       nfiles: 2
     - path: src/cinematch/utils
       hash: md5
-      md5: e65674e6c73a78b58f20234920ca6ffc.dir
-      size: 8192
+      md5: a71f265a7e18b64ee02b99fa61903842.dir
+      size: 8524
       nfiles: 4
     params:
       params.yaml:
@@ -149,13 +149,13 @@ stages:
       nfiles: 5
     - path: src/cinematch/train
       hash: md5
-      md5: abd47931b21e45313127594c4ae35018.dir
-      size: 59544
+      md5: cc5aff9161bdbb3eb8bedd8aa74d3983.dir
+      size: 61468
       nfiles: 12
     - path: src/cinematch/utils
       hash: md5
-      md5: e65674e6c73a78b58f20234920ca6ffc.dir
-      size: 8192
+      md5: a71f265a7e18b64ee02b99fa61903842.dir
+      size: 8524
       nfiles: 4
     params:
       params.yaml:
@@ -209,18 +209,18 @@ stages:
       size: 778
     - path: src/cinematch/security
       hash: md5
-      md5: 5b8cef1dca5cee3ba9d85218cc044133.dir
-      size: 34589
+      md5: 4df827c2cc4df24c6388cdbbd91cb962.dir
+      size: 37385
       nfiles: 4
     - path: src/cinematch/train
       hash: md5
-      md5: abd47931b21e45313127594c4ae35018.dir
-      size: 59544
+      md5: cc5aff9161bdbb3eb8bedd8aa74d3983.dir
+      size: 61468
       nfiles: 12
     - path: src/cinematch/utils
       hash: md5
-      md5: e65674e6c73a78b58f20234920ca6ffc.dir
-      size: 8192
+      md5: a71f265a7e18b64ee02b99fa61903842.dir
+      size: 8524
       nfiles: 4
     params:
       params.yaml:
@@ -258,18 +258,18 @@ stages:
       size: 12950633
     - path: src/cinematch/security
       hash: md5
-      md5: 5b8cef1dca5cee3ba9d85218cc044133.dir
-      size: 34589
+      md5: 4df827c2cc4df24c6388cdbbd91cb962.dir
+      size: 37385
       nfiles: 4
     - path: src/cinematch/serve
       hash: md5
-      md5: 84fbd67d563f1937030927534e1d6089.dir
-      size: 50808
+      md5: 692a4fdefd1be8b18ac5aa06b405e749.dir
+      size: 53626
       nfiles: 8
     - path: src/cinematch/train/scoring.py
       hash: md5
-      md5: ad29c7fd417d1318a5abcd4deac195f9
-      size: 2843
+      md5: b02b2cee654f180e9970e0515d7e0e2a
+      size: 2894
     params:
       params.yaml:
         als:
@@ -315,8 +315,8 @@ stages:
       size: 778
     - path: src/cinematch/serve
       hash: md5
-      md5: 84fbd67d563f1937030927534e1d6089.dir
-      size: 50808
+      md5: 692a4fdefd1be8b18ac5aa06b405e749.dir
+      size: 53626
       nfiles: 8
     params:
       params.yaml:
@@ -372,8 +372,8 @@ stages:
       nfiles: 5
     - path: src/cinematch/serving_store
       hash: md5
-      md5: b51ee3e221ff56b3b52a58a510234b51.dir
-      size: 4367
+      md5: 157b2ba6649dd60b538f16893b89bf45.dir
+      size: 4654
       nfiles: 2
     params:
       params.yaml:
@@ -404,8 +404,8 @@ stages:
       nfiles: 96
     - path: src/cinematch/retrain/training_set.py
       hash: md5
-      md5: 13de3734b818412c01946f8bc5354436
-      size: 4542
+      md5: 3061439452212942b81993d2b56f1610
+      size: 4785
     params:
       params.yaml:
         retrain.through_week: '2019-03-18'
@@ -429,12 +429,12 @@ stages:
       nfiles: 4
     - path: src/cinematch/search/embed.py
       hash: md5
-      md5: b0c70350e7fc0fc524eca99027b23f32
-      size: 8362
+      md5: 536598dadfa30d546b724ec717dc1eb6
+      size: 9091
     - path: src/cinematch/search/embedder.py
       hash: md5
-      md5: 5ffd4d3708c3093d99222c98b6f01054
-      size: 2963
+      md5: 2c49d6f3cb261515e3b242a79a9d2e1e
+      size: 3697
     params:
       params.yaml:
         search.batch_size: 32
@@ -465,8 +465,8 @@ stages:
       size: 96381960
     - path: src/cinematch/search/index.py
       hash: md5
-      md5: c26c9a51dfeda2cdb423f16739cc9ffa
-      size: 8282
+      md5: d1396a0d0a54ed1a837f9d8ad50bde31
+      size: 9080
     params:
       params.yaml:
         search.alias: movies
@@ -491,12 +491,12 @@ stages:
       nfiles: 5
     - path: src/cinematch/features/build.py
       hash: md5
-      md5: d0b5c4e74c42ef480f7e4c09a202664d
-      size: 7003
+      md5: b23c15d631a4e8f5265fa261a648363e
+      size: 7413
     - path: src/cinematch/features/compute.py
       hash: md5
-      md5: a6e576f8ae9fc5edff5df6d4658e448b
-      size: 9173
+      md5: a35be9779f4a5c627f098d190ab83a89
+      size: 9330
     params:
       params.yaml:
         data.cutoff_date: '2019-01-01'
@@ -533,8 +533,8 @@ stages:
       size: 523
     - path: src/cinematch/features/store.py
       hash: md5
-      md5: 555c48e23d38eb4f1c8c41bd5bc782a0
-      size: 13497
+      md5: 2d67b6b6f999460663d06c7dce3ffb27
+      size: 14291
     params:
       params.yaml:
         features.skew_sample: 500
@@ -575,16 +575,16 @@ stages:
       size: 40657599
     - path: src/cinematch/features/compute.py
       hash: md5
-      md5: a6e576f8ae9fc5edff5df6d4658e448b
-      size: 9173
+      md5: a35be9779f4a5c627f098d190ab83a89
+      size: 9330
     - path: src/cinematch/serve/rerank.py
       hash: md5
-      md5: 53f394e7734e6af5045b5acf8ef2be03
-      size: 11305
+      md5: de421bc00d25c72c510d3993807be9b5
+      size: 11991
     - path: src/cinematch/train/train_reranker.py
       hash: md5
-      md5: 78aacfda1bfcaeaa88af6b1183c1e981
-      size: 14729
+      md5: 6e608dafba460a172a1a9cd8edb5f3f2
+      size: 15091
     params:
       params.yaml:
         eval.k: 10
@@ -643,20 +643,20 @@ stages:
       size: 12950633
     - path: src/cinematch/analysis/explain.py
       hash: md5
-      md5: dacd670621c9a9d0b817cd11280b437d
-      size: 10393
+      md5: d0b09b92c4a4fb9e0218ed8df779b1da
+      size: 10782
     - path: src/cinematch/features/compute.py
       hash: md5
-      md5: a6e576f8ae9fc5edff5df6d4658e448b
-      size: 9173
+      md5: a35be9779f4a5c627f098d190ab83a89
+      size: 9330
     - path: src/cinematch/serve/rerank.py
       hash: md5
-      md5: 53f394e7734e6af5045b5acf8ef2be03
-      size: 11305
+      md5: de421bc00d25c72c510d3993807be9b5
+      size: 11991
     - path: src/cinematch/train/train_reranker.py
       hash: md5
-      md5: 78aacfda1bfcaeaa88af6b1183c1e981
-      size: 14729
+      md5: 6e608dafba460a172a1a9cd8edb5f3f2
+      size: 15091
     params:
       params.yaml:
         eval.k: 10
@@ -717,8 +717,8 @@ stages:
       nfiles: 96
     - path: src/cinematch/analysis/eda.py
       hash: md5
-      md5: 12a5e193ee84e06a7e2cd3a5e18c0ea6
-      size: 19445
+      md5: 4c698c0e0a59451def74cd654c1466cb
+      size: 19830
     params:
       params.yaml:
         als.min_item_ratings: 20
