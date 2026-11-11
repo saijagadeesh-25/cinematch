@@ -136,15 +136,3 @@ A failing check blocks the push. `git push --no-verify` skips it, for emergencie
 | `git push` cannot connect | no network | the commit is safe locally; push later |
 | `dvc repro` reruns stages for no reason | Python cache files | `.dvcignore` must have `__pycache__/` and `*.pyc` (CI checks this) |
 | Alert BackupStale | nightly backup did not run | `make backup`; check the `cinematch_backup` DAG |
-
-## 9. Updating the user-manual screenshots
-
-The pictures in the user manual are taken from the running app by a script, so they always
-show the real app:
-
-```bash
-pip install playwright && playwright install chromium   # once
-python scripts/take_screenshots.py                      # app must be running on :8501
-```
-
-It creates a profile called "Demo" with five ratings and saves the pictures to `docs/images/`.

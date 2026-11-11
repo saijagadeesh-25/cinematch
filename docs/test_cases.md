@@ -103,7 +103,6 @@ Result: **PASS** = passed in the latest run.
 | TC-U07 | - | Every page signed in | Renders; token sent with every call | `frontend/tests/test_app_ui.py::test_every_page_renders_signed_in_and_sends_the_token` | PASS |
 | TC-U08 | - | Session expires | Signed out with a message | `frontend/tests/test_app_ui.py::test_expired_session_signs_out_with_a_message` | PASS |
 | TC-U09 | N3 | Backend down | Friendly messages, no crash | `frontend/tests/test_app_ui.py::test_backend_down_gives_friendly_messages_not_crashes` | PASS |
-| TC-U10 | - | Full user journey in a real browser (welcome -> profile -> 5 ratings -> recommendations -> Discover -> More like this -> My ratings -> sign out) | Each step reaches its page | `scripts/take_screenshots.py` (user-manual screenshots) | PASS on test data |
 
 ## 7. Monitoring, retraining and canary
 
