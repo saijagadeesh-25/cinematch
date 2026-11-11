@@ -86,6 +86,15 @@ reranker:                       # hybrid re-ranker on top of ALS (train_reranker
   l2_regularization: 1.0
   seed: 42
 
+explain:                        # feature importance of the re-ranker (explain stage)
+  users: 5000                   # held-out users measured (from train_reranker's test half)
+  repeats: 2                    # shuffles per feature, averaged
+  seed: 7
+
+eda:                            # exploratory data analysis (eda stage)
+  report: docs/eda.md           # generated report, committed with the docs
+  images: docs/images/eda       # its plots
+
 serve:
   model_name: cinematch-recommender
   default_k: 10

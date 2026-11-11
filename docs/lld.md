@@ -19,14 +19,16 @@ here are the current ones.
 | `src/cinematch/search` | embedding (`embedder.py`, `embed.py`) and Qdrant indexing (`index.py`) |
 | `src/cinematch/monitoring` | `replay.py` (weekly replay job), `drift.py` (PSI) |
 | `src/cinematch/security` | `crypto.py` (AES-GCM, keyring), `keys.py` (CLI), `backup.py` |
+| `src/cinematch/analysis` | `eda.py` (exploratory data analysis -> `docs/eda.md`), `explain.py` (re-ranker feature importance) |
 | `src/cinematch/utils` | params loading, paths, logging, MLflow setup and run tags |
 | `backend/app` | FastAPI app: `main.py` (routes), `service.py`, `model_client.py`, `store.py` (SQLite), `catalog.py`, `search.py`, `features.py`, `pipeline.py`, `metrics.py`, `errors.py`, `schemas.py` |
 | `frontend` | Streamlit `app.py` (pages), `ui.py` (cards), `api_client.py` |
 | `feature_repo` | Feast definitions and `feature_store.yaml` |
 | `airflow/dags/cinematch_dags.py` | the 5 DAGs |
-| `monitoring/` | Prometheus config + 15 alert rules + rule tests, Alertmanager, Grafana dashboard |
+| `monitoring/` | Prometheus config + 16 alert rules + rule tests, Alertmanager, blackbox exporter config, Grafana dashboard |
 | `scripts/ci` | `ci.py` (all CI steps), `pipeline_check.py` |
-| `tests`, `backend/tests`, `frontend/tests` | 242 tests |
+| `MLproject`, `conda.yaml` | one MLflow entry point per stage, in the same pinned environment |
+| `tests`, `backend/tests`, `frontend/tests` | 250 tests |
 
 ## 2. Pipeline stages: inputs and outputs
 
@@ -47,9 +49,45 @@ here are the current ones.
 | serving_store | `serving_store.build` | training ratings, movies | `data/serving/movies.parquet`, `user_history.npz` | `serving_store_metrics.json` |
 | embed_movies | `search.embed` | movies | `data/search/movie_vectors.npz` | `embed_metrics.json` |
 | search_index | `search.index` | vectors, movies | Qdrant collection `movies_<md5>` + alias `movies` | `search_index.json` |
+| explain | `analysis.explain` | re-ranker, eval factors, training ratings, movies, vectors | MLflow run `explain`, `reports/feature_importance.png` | `feature_importance.json` |
+| eda | `analysis.eda` | train ratings, replay weeks, movies, interim TMDB | `docs/eda.md`, `docs/images/eda/*.png` | `eda_metrics.json` |
 
 A failing check inside validate, sanity_gate, feature_store (skew) or embed_movies
-(self-retrieval) raises an error, so `dvc repro` stops and nothing after it runs.
+(self-retrieval) raises an error, so `dvc repro` stops and nothing after it runs. `explain` and
+`eda` only read outputs: no other stage depends on them, and they never change the model.
+
+### 2.1 Feature importance (`explain`)
+
+Rebuilds the held-out half of validation users that `train_reranker` compared ALS and hybrid on
+(same sample, same seed, same split rule), takes up to 5,000 of them, and for each of the 11
+features shuffles that column across all rows and re-ranks:
+
+```
+importance(f) = NDCG@10(hybrid) - mean over 2 shuffles of NDCG@10(hybrid with f shuffled)
+```
+
+A large value means the ranking relies on the feature; about 0 means it is unused; negative
+means the feature hurt on these users. Split counts (how many tree splits use each feature) are
+reported too. Logged to MLflow as `importance_<feature>` metrics plus a bar chart, written to
+`reports/feature_importance.json`, and drawn in the Pipeline console.
+
+### 2.2 Exploratory data analysis (`eda`)
+
+Reads all 25M ratings (training + replay) with compact types and reports: size and density,
+the rating distribution, ratings per user and per movie (quantiles), long-tail concentration
+(top-1 % / top-10 % share, Gini), ratings per year, power users (top 0.1 %), genre shares in
+training vs replay, new users and movies in the replay period, missing values and duplicates.
+Writes `reports/eda_metrics.json`, five plots and `docs/eda.md`.
+
+### 2.3 Programming paradigm
+
+Object-oriented where state lives across calls, functional where it doesn't:
+
+| Style | Where | Why |
+|---|---|---|
+| Classes | `Recommender`, `Reranker`, `TreeEnsemble`, `SideData` (model in memory); `RecommenderService`, `ModelClient`, `AppStore`, `Catalog`, `FeatureClient` (backend); `Keyring`; the pyfunc `CineMatchModel` | they hold loaded models, connections and caches for the life of a process |
+| Functions | every pipeline stage is `run(params) -> report` plus a `main()` CLI; metrics, PSI, feature computation and canary statistics are pure functions | easy to test with plain inputs, and the same function is called by DVC, MLproject, Airflow and the tests |
+| Typed data | `dataclass`es and Pydantic models (`schemas.py`) for every object crossing a boundary | the API contract of section 5 is enforced by the types |
 
 ## 3. Data formats
 
@@ -371,11 +409,19 @@ duration and throughput. Backup job: `backup_last_success_timestamp_seconds`.
 **Online hit-rate@10.** For each sampled active user of the week (200 returning, 100 new): ask
 the live backend for 10 movies; a hit if the user then rated one of them >= 4 that week.
 
+**Health probes** (blackbox exporter, Prometheus job `blackbox`): every 15 s an HTTP GET to the
+frontend (`/_stcore/health`), MLflow (`/health`) and the model server (`/ping`); the result is
+`probe_success{service=...}` (1 = healthy) plus the response time.
+
+**Prometheus scrape jobs:** backend, pushgateway, qdrant, node (host), blackbox (probes),
+alertmanager, prometheus itself.
+
 **Alert rules** (`monitoring/prometheus/alert_rules.yml`):
 
 | Alert | Condition | Severity |
 |---|---|---|
 | BackendDown | `up{job="backend"} == 0` for 1 m | critical |
+| ServiceUnreachable | `probe_success{job="blackbox"} == 0` for 2 m (frontend, MLflow, model server) | critical |
 | ModelServerDown | stable model server not up for 1 m | critical |
 | HighErrorRate | share of 5xx responses too high for 2 m | critical |
 | SlowRecommendations | p95 recommendation latency too high for 5 m | warning |
@@ -458,7 +504,8 @@ compares with the manifest; `restore` decrypts to a staging folder first; `prune
 
 | Variable / file | Used by | Meaning |
 |---|---|---|
-| `params.yaml` | everything on the host | all pipeline, model, monitoring, retrain, canary and security settings |
+| `params.yaml` | everything on the host | all pipeline, model, monitoring, retrain, canary and security settings (`explain:` and `eda:` sections for the analysis stages) |
+| `MLproject` + `conda.yaml` | `mlflow run . -e <stage>` | the same pinned environment for dev and test, one entry point per stage |
 | `MODEL_URL`, `CANARY_MODEL_URL`, `CANARY_WEIGHT` | backend | where the models are and the canary share |
 | `MLFLOW_TRACKING_URI` | backend, model servers | MLflow server |
 | `FEATURE_REPO` | backend | Feast repo path inside the container |

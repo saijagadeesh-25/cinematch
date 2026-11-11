@@ -4,7 +4,7 @@ The numbered test cases behind the [test plan](test_plan.md). Requirement ids (F
 are from the [HLD](hld.md), section 3.
 
 - **Automated** cases name the pytest function that runs them (`file::test`). They run on every
-  push; all of them passed in the run before commit `a41b5d4` (242 passed).
+  push; all of them passed in the CI run of 11 November 2026 (250 passed, 0 failed).
 - **Operational** cases (TC-OP) are run by hand on the real data on the laptop; their results
   are in the [test report](test_report.md), section 4.
 
@@ -23,8 +23,11 @@ Result: **PASS** = passed in the latest run.
 | TC-D07 | - | Titles like "Matrix, The (1999)" and genre strings | Title, year and genre list parsed | `tests/test_transform.py::test_clean_movies_parses_year_title_and_genres` | PASS |
 | TC-D08 | - | Ratings before and after 2019-01-01 | Split at the cutoff; replay batches start on Mondays (UTC) | `tests/test_transform.py::test_split_by_cutoff_and_monday_weeks` | PASS |
 | TC-D09 | F7 | `through_week` set to a replay week | Training set = history + replay weeks up to that week, no later | `tests/test_retrain.py::test_training_set_adds_replay_weeks_up_to_through_week` | PASS |
-| TC-D10 | N1 | All 15 stages, then `dvc repro` again | Second run does nothing | `scripts/ci/pipeline_check.py` (CI step "pipeline") | PASS |
+| TC-D10 | N1 | All 17 stages, then `dvc repro` again | Second run does nothing | `scripts/ci/pipeline_check.py` (CI step "pipeline") | PASS |
 | TC-D11 | N1 | Python cache files appear in `src/` | DVC ignores them (`.dvcignore`); CI fails if the rule is missing | `tests/test_ci.py::test_dvcignore_must_exclude_python_caches` | PASS |
+| TC-D12 | - | EDA on 9 hand-made ratings (two periods, one movie without year, genres, TMDB match or overview, one malformed TMDB id) | Every count by hand: sizes, density, rating distribution, quantiles, movies below the minimum, ratings per year, new users and movies, all missing-value counts | `tests/test_analysis.py::test_analyse_counts_everything_by_hand` | PASS |
+| TC-D13 | - | Concentration measures on known inputs | Gini 0 for equal counts, 0.75 for one movie of four; top-25 % share 0.9; one duplicate pair found | `tests/test_analysis.py::test_gini_and_top_share_by_hand` | PASS |
+| TC-D14 | - | EDA report and plots | The 5 plots are written; the report shows the numbers and links the plots | `tests/test_analysis.py::test_report_shows_the_numbers_and_plots` | PASS |
 
 ## 2. Features
 
@@ -52,6 +55,8 @@ Result: **PASS** = passed in the latest run.
 | TC-M07 | - | Data where ALS misses a content signal | Re-ranker learns it and beats ALS | `tests/test_reranker.py::test_train_reranker_learns_what_als_misses` | PASS |
 | TC-M08 | - | Re-ranker gain below 2 % | Re-ranker stays off (`enabled: auto`) | `tests/test_reranker.py::test_reranker_is_off_unless_it_wins` | PASS |
 | TC-M09 | - | Re-ranker trained on other features or stale eval factors | Refused at load / training | `tests/test_reranker.py::test_reranker_refuses_other_features`, `test_stale_eval_factors_and_mismatched_reranker_are_refused` | PASS |
+| TC-M10 | F10 | A model that scores by feature 0 only; shuffle each feature | Feature 0's NDCG drop > 0.3; every unused feature exactly 0 | `tests/test_analysis.py::test_permutation_importance_finds_the_feature_the_model_uses` | PASS |
+| TC-M11 | F10 | Subsample 2 of 3 users | Whole users kept (all their rows); no-op when there are fewer users | `tests/test_analysis.py::test_subsample_keeps_whole_users` | PASS |
 
 ## 4. Serving and gate
 
@@ -89,6 +94,7 @@ Result: **PASS** = passed in the latest run.
 | TC-A15 | F6 | Pipeline endpoints with missing reports / MLflow down | 200 with `available: false`, no crash | `backend/tests/test_api.py::test_pipeline_console_survives_missing_reports_and_mlflow` | PASS |
 | TC-A16 | - | Any request | `X-Request-ID` header; metrics counted | `backend/tests/test_api.py::test_request_id_is_returned_and_metrics_exposed` | PASS |
 | TC-A17 | - | Alertmanager webhook POST | 204, counted in metrics | `backend/tests/test_api.py::test_alertmanager_webhook_is_counted` | PASS |
+| TC-A18 | F6, F10 | `explain` report present, `eda` report missing | Stage list shows explain succeeded and eda not run | `backend/tests/test_api.py::test_pipeline_console_survives_missing_reports_and_mlflow` | PASS |
 
 ## 6. User interface (each case is also a user acceptance step)
 
@@ -103,6 +109,7 @@ Result: **PASS** = passed in the latest run.
 | TC-U07 | - | Every page signed in | Renders; token sent with every call | `frontend/tests/test_app_ui.py::test_every_page_renders_signed_in_and_sends_the_token` | PASS |
 | TC-U08 | - | Session expires | Signed out with a message | `frontend/tests/test_app_ui.py::test_expired_session_signs_out_with_a_message` | PASS |
 | TC-U09 | N3 | Backend down | Friendly messages, no crash | `frontend/tests/test_app_ui.py::test_backend_down_gives_friendly_messages_not_crashes` | PASS |
+| TC-U10 | F6 | Pipeline console with EDA and explain reports | Stage summaries for both; "Pipeline speed" and "feature importance" charts shown | `frontend/tests/test_app_ui.py::test_console_shows_pipeline_speed_and_feature_importance` | PASS |
 
 ## 7. Monitoring, retraining and canary
 
@@ -124,7 +131,8 @@ Result: **PASS** = passed in the latest run.
 | TC-R14 | N2 | Canary start | 50 warm-up requests sent directly before users | `tests/test_canary_flow.py::test_canary_is_warmed_up_before_users_reach_it` | PASS |
 | TC-R15 | F9 | revert-champion to an older version | Switched without downtime; unsafe requests refused | `tests/test_canary_flow.py::test_revert_champion_goes_back_without_downtime`, `test_revert_champion_refuses_unsafe_requests` | PASS |
 | TC-R16 | F8 | retry-canary on a registered version | Promoted or rolled back without retraining | `tests/test_canary_flow.py::test_retry_canary_promotes_an_existing_version_without_retraining`, `test_retry_canary_rolls_back_on_failed_checks_and_errors` | PASS |
-| TC-R17 | - | All 15 alert rules | Fire / stay silent on prepared series | `monitoring/prometheus/alert_rules_test.yml` (promtool, CI step "configs") | PASS |
+| TC-R17 | - | All 16 alert rules | Fire / stay silent on prepared series | `monitoring/prometheus/alert_rules_test.yml` (promtool, CI step "configs") | PASS |
+| TC-R18 | AC13 | The frontend's health probe fails for 2 minutes; MLflow's keeps passing | `ServiceUnreachable` fires for the frontend only | `monitoring/prometheus/alert_rules_test.yml` (promtool) | PASS |
 
 ## 8. Security and backups
 
@@ -160,3 +168,5 @@ Result: **PASS** = passed in the latest run.
 | TC-OP07 | F8 | retry-canary v6 after the threading fix | Promoted, p95 32 ms vs limit 60 ms | PASS |
 | TC-OP08 | N5 | `make keys-check`, `make backup`, `make backup-verify` | Key OK; backup verified end to end | PASS |
 | TC-OP09 | F9 | `make revert-champion` on the real registry | Older version serves, no downtime | Not run yet (automated TC-R15 passes) |
+| TC-OP10 | - | `dvc repro eda` on MovieLens 25M | `docs/eda.md` and 5 plots regenerated from all 25M ratings | PASS (25,000,095 ratings in 38 s) |
+| TC-OP11 | F10 | `dvc repro explain` on the v6 re-ranker | Importance for all 11 features, logged to MLflow, shown in the console; no new model version | PASS (2,301 users; top: movie_log_recent) |

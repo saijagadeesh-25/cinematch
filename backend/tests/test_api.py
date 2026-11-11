@@ -153,6 +153,10 @@ def test_pipeline_console_survives_missing_reports_and_mlflow(client, settings):
     )
     assert stages["sanity_gate"]["status"] == "failed"
     assert stages["train_final"]["status"] == "not_run"
+    # the analysis stages: explain writes feature_importance.json, eda eda_metrics.json
+    (settings.reports_dir / "feature_importance.json").write_text(json.dumps({"available": True}))
+    stages = {s["stage"]: s for s in client.get("/pipeline/stages").json()["stages"]}
+    assert stages["explain"]["status"] == "succeeded" and stages["eda"]["status"] == "not_run"
     assert client.get("/pipeline/runs").json()["available"] is False
     assert client.get("/pipeline/models").json()["available"] is False
 

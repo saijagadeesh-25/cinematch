@@ -30,6 +30,8 @@ STAGE_REPORTS: dict[str, tuple[str, str | None]] = {
     "train_eval": ("train_eval_metrics.json", None),
     "train_final": ("train_final_metrics.json", None),
     "train_reranker": ("reranker_metrics.json", None),
+    "explain": ("feature_importance.json", None),
+    "eda": ("eda_metrics.json", None),
     "export_model": ("export_metrics.json", None),
     "sanity_gate": ("gate_metrics.json", "passed"),
     "register": ("register.json", None),

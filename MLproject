@@ -2,6 +2,8 @@ name: cinematch
 
 # Same environment for dev and test: `mlflow run . -e <entry>` builds it from conda.yaml.
 # On a machine that already has the cinematch env, add --env-manager local.
+# One entry point per DVC stage (same command as dvc.yaml), plus the whole pipeline,
+# the weekly replay and the tests.
 conda_env: conda.yaml
 
 entry_points:
@@ -16,6 +18,12 @@ entry_points:
   transform:
     parameters: {params: {type: string, default: params.yaml}}
     command: "PYTHONPATH=src python -m cinematch.transform.transform --params {params}"
+  eda:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.analysis.eda --params {params}"
+  training_set:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.retrain.training_set --params {params}"
   train_eval:
     parameters: {params: {type: string, default: params.yaml}}
     command: "PYTHONPATH=src python -m cinematch.train.train_eval --params {params}"
@@ -25,6 +33,15 @@ entry_points:
   train_final:
     parameters: {params: {type: string, default: params.yaml}}
     command: "PYTHONPATH=src python -m cinematch.train.train_final --params {params}"
+  features:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.features.build --params {params}"
+  train_reranker:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.train.train_reranker --params {params}"
+  explain:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.analysis.explain --params {params}"
   export_model:
     parameters: {params: {type: string, default: params.yaml}}
     command: "PYTHONPATH=src python -m cinematch.serve.export --params {params}"
@@ -34,5 +51,19 @@ entry_points:
   register:
     parameters: {params: {type: string, default: params.yaml}}
     command: "PYTHONPATH=src python -m cinematch.serve.register --params {params}"
+  serving_store:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.serving_store.build --params {params}"
+  embed_movies:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.search.embed --params {params}"
+  search_index:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.search.index --params {params}"
+  feature_store:
+    parameters: {params: {type: string, default: params.yaml}}
+    command: "PYTHONPATH=src python -m cinematch.features.store apply --params {params}"
+  replay:
+    command: "PYTHONPATH=src python -m cinematch.monitoring.replay --next"
   tests:
     command: "PYTHONPATH=src python -m pytest -q"

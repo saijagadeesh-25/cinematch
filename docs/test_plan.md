@@ -14,7 +14,7 @@ user sees it. The numbered test cases are in [test cases](test_cases.md), and th
 |---|---|---|---|
 | L1 Unit | single functions with hand-computed answers (metrics, PSI, McNemar, fold-in maths, feature values, crypto) | pytest | `make test`, every push |
 | L2 Component | one stage or service with real files and stand-ins (backend with a fake model server, Streamlit pages with a fake backend, Feast with a temp repo, a real MLflow registry in a temp folder) | pytest, FastAPI TestClient, Streamlit AppTest | `make test`, every push |
-| L3 Pipeline | all 15 DVC stages end to end on a tiny synthetic dataset, then a second `dvc repro` that must do nothing | `scripts/ci/pipeline_check.py` | `make pipeline-check`, pushes that touch pipeline files |
+| L3 Pipeline | all 17 DVC stages end to end on a tiny synthetic dataset, then a second `dvc repro` that must do nothing | `scripts/ci/pipeline_check.py` | `make pipeline-check`, pushes that touch pipeline files |
 | L4 Configuration | params/dvc.yaml, docker-compose.yml, Prometheus and Alertmanager configs, alert rule unit tests, Grafana JSON, model-server thread settings, `.dvcignore` | promtool, amtool, `docker compose config`, ci.py | `make configs`, every push |
 | L5 Orchestration | the Airflow DAG file imports and defines the expected 5 DAGs | Airflow env | `make dags`, every push |
 | L6 Built-in gates (run in production too) | data validation, sanity gate (11 checks), feature skew check, search self-retrieval check, canary checks | the pipeline itself | every `dvc repro` and every canary |
@@ -40,6 +40,7 @@ user sees it. The numbered test cases are in [test cases](test_cases.md), and th
 | Security | blob and stream round trips, every kind of tamper detected (bit flip, truncation, reordering, extension), purpose authenticated, key rotation, keyring file mode 600, backup create / verify / restore / prune, tampered backup refused, recommender refuses a plaintext downgrade | `tests/test_security.py` |
 | Backend API | profiles private, PIN lockout after 5 tries, PINs and tokens never stored in clear, model down = 503 not 500, search down = 503 and the rest works, error body shape, request id, metrics | `backend/tests/test_api.py`, `test_features_api.py` |
 | Frontend | every page renders signed in and signed out, token sent only when signed in, sign up / wrong PIN / expiry, rating updates "My ratings", backend down gives friendly messages | `frontend/tests/` |
+| Analysis stages | EDA numbers by hand (counts, missing values, duplicates, Gini, long tail), report and plots; permutation importance finds the one feature a model uses and gives exactly 0 for unused ones | `tests/test_analysis.py` |
 | CI itself | pre-push runs the pipeline check only for pipeline changes, `.dvcignore` rule, model-server thread rule | `tests/test_ci.py` |
 
 ## 4. Test data
@@ -49,13 +50,13 @@ user sees it. The numbered test cases are in [test cases](test_cases.md), and th
   column, a duplicate TMDB id, an empty overview, a comma in a title, a newline in an overview),
   with 2019 rows in three different replay weeks. Unit and component tests run in seconds.
 - **Synthetic pipeline dataset** (`scripts/ci/pipeline_check.py`): 14,765 ratings with real
-  formats, large enough for ALS, the re-ranker and the gate to work, small enough for all 15
+  formats, large enough for ALS, the re-ranker and the gate to work, small enough for all 17
   stages to finish in about two minutes.
 - **Hand-made cases** for exact answers (metrics, PSI, McNemar, feature values).
 - **Full data** (MovieLens 25M) only for L7 runs on the laptop.
 - Tests never touch the real keyring: an autouse fixture creates a throwaway keyring per session.
 
-## 5. Entry and exit criteria
+## 5. Entry, exit and acceptance criteria
 
 **Entry:** code lints (flake8), the conda env has the dev dependencies (`make dev-deps`).
 
@@ -63,7 +64,27 @@ user sees it. The numbered test cases are in [test cases](test_cases.md), and th
 - all tests pass,
 - line coverage >= 85 % (the run fails below this),
 - configs and alert-rule tests pass, DAGs import,
-- for pipeline changes: all 15 stages run on the synthetic data and a second `dvc repro` is a no-op.
+- for pipeline changes: all 17 stages run on the synthetic data and a second `dvc repro` is a no-op.
+
+**Acceptance criteria.** The software is accepted when every criterion below is met. Each is
+checked by the test or measurement named, and the result is recorded in the
+[test report](test_report.md), section 6.
+
+| ID | Criterion | Checked by |
+|---|---|---|
+| AC1 | All automated tests pass, 0 failures, line coverage >= 85 % | CI step "test" |
+| AC2 | The whole pipeline runs end to end and is reproducible (second `dvc repro` does nothing) | CI step "pipeline" |
+| AC3 | Bad data is stopped: a critical validation failure stops the pipeline | TC-D04 to TC-D06 |
+| AC4 | A model is registered only if all 11 sanity-gate checks pass | TC-S07, TC-S08, TC-OP01 |
+| AC5 | The model beats the popularity baseline on held-out users (NDCG@10) | gate `beats_popularity`, TC-OP01 |
+| AC6 | Online and offline features agree (0 mismatches in the skew check) | TC-F05, TC-OP02 |
+| AC7 | A new model replaces the old one only after passing the canary, without downtime; a failing one is rolled back | TC-R10 to TC-R13, TC-OP04 to TC-OP07 |
+| AC8 | Recommendation p95 latency under 200 ms in the model, and within the canary limit in production | gate `latency`, TC-OP07 |
+| AC9 | A dependency outage gives a clear error for that feature only; the rest of the app works | TC-A10, TC-A11, TC-U09 |
+| AC10 | Profiles are private; PINs and tokens are never stored in clear; 5 wrong PINs lock a profile | TC-A04 to TC-A06 |
+| AC11 | Models and backups are encrypted, and any tampering is detected | TC-X01 to TC-X07 |
+| AC12 | A non-technical user can create a profile, rate, get recommendations and search, following the user manual | TC-U02 to TC-U07 |
+| AC13 | Every service is monitored and an outage raises an alert | TC-R17, TC-R18 |
 
 **Release of a model (production exit criteria):** validation passes, the 11 gate checks pass,
 the skew check finds 0 mismatches, and the canary passes all 4 checks.

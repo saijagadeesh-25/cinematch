@@ -444,6 +444,16 @@ def page_my_ratings() -> None:
 
 
 STATUS_ICON = {"succeeded": "✅", "failed": "❌", "not_run": "⏳"}
+SECONDS_KEYS = ("seconds", "total_seconds", "fit_seconds", "duration_s", "elapsed_s")
+
+
+def stage_seconds(m: dict | None) -> float | None:
+    """How long a stage took, from whichever key its report uses (None = not reported)."""
+    for key in SECONDS_KEYS:
+        value = (m or {}).get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return float(value)
+    return None
 
 
 def stage_summary(stage: str, m: dict | None) -> str:
@@ -470,6 +480,15 @@ def stage_summary(stage: str, m: dict | None) -> str:
                 return f"{state} · {m['reason']}"
             return (f"{state} · NDCG@{k} ALS {m[f'als_all_ndcg_at_{k}']:.3f} → hybrid "
                     f"{m[f'hybrid_all_ndcg_at_{k}']:.3f} ({m['test_users']:,} held-out users)")
+        if stage == "explain":
+            if not m.get("available"):
+                return m.get("reason", "")
+            top = ", ".join(m["ranking"][:3])
+            return f"top features: {top} ({m['users']:,} held-out users)"
+        if stage == "eda":
+            return (f"{m['ratings']:,} ratings · {m['users']:,} users · density "
+                    f"{m['density']:.2%} · top 1% movies get "
+                    f"{m['top_1pct_movies_share_of_ratings']:.0%} of ratings")  # fmt: skip
         if stage == "export_model":
             return f"{m['model_dir_mb']} MB model"
         if stage == "sanity_gate":
@@ -557,6 +576,23 @@ def pipeline_tab() -> None:
             st.subheader("Ingestion throughput (rows/second)")
             speeds = pd.Series({t: v["rows_per_sec"] for t, v in ingest["tables"].items()})
             st.bar_chart(speeds.rename("rows/s"), horizontal=True, height=220)
+
+        timing = {s["stage"]: stage_seconds(s["metrics"]) for s in data["stages"]}
+        timing = {k: v for k, v in timing.items() if v is not None}
+        if timing:
+            st.subheader("Pipeline speed (seconds per stage, last run)")
+            st.caption(f"{sum(timing.values()):,.0f} s in total for the stages that report it")
+            st.bar_chart(pd.Series(timing).rename("seconds"), horizontal=True,
+                         height=28 * len(timing) + 40)  # fmt: skip
+
+        explain = next((s["metrics"] for s in data["stages"] if s["stage"] == "explain"), None)
+        if explain and explain.get("available"):
+            st.subheader("What drives the hybrid model (feature importance)")
+            st.caption(f"Drop in NDCG@{explain['k']} when one feature is shuffled, on "
+                       f"{explain['users']:,} held-out users. Bigger = the ranking relies on it "
+                       "more.")  # fmt: skip
+            imp = pd.Series(explain["importance"]).sort_values(ascending=False)
+            st.bar_chart(imp.rename("NDCG drop"), horizontal=True, height=320)
 
         with st.expander("Data validation (Great Expectations)"):
             st.dataframe(pd.DataFrame(data["validation_tables"]).T, width="stretch")

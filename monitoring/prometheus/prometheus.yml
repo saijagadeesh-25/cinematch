@@ -32,6 +32,25 @@ scrape_configs:
     static_configs:
       - targets: ["node-exporter:9100"]
 
+  - job_name: blackbox           # services without their own metrics: is their health URL answering?
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets: ["http://frontend:8501/_stcore/health"]
+        labels: {service: frontend}
+      - targets: ["http://mlflow:5000/health"]
+        labels: {service: mlflow}
+      - targets: ["http://model-server:5001/ping"]
+        labels: {service: model-server}
+    relabel_configs:              # probe the URL through the exporter, keep the URL as instance
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
   - job_name: alertmanager
     static_configs:
       - targets: ["alertmanager:9093"]

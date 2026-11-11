@@ -124,6 +124,34 @@ stages:
       - reports/reranker_metrics.json:
           cache: false
 
+  explain:                      # feature importance of the re-ranker (reads the model, never changes it)
+    cmd: python -m cinematch.analysis.explain --params params.yaml
+    deps:
+      - src/cinematch/analysis/explain.py
+      - src/cinematch/train/train_reranker.py
+      - src/cinematch/serve/rerank.py
+      - src/cinematch/features/compute.py
+      - models/reranker.npz.enc
+      - models/eval_factors.npz.enc
+      - data/processed/training_ratings.parquet
+      - data/processed/movies.parquet
+      - data/search/movie_vectors.npz
+    params:
+      - explain
+      - reranker
+      - train.val_start
+      - eval.k
+      - eval.relevance_threshold
+      - features.recent_days
+      - features.bayes_prior_weight
+      - features.liked_threshold
+    metrics:
+      - reports/feature_importance.json:
+          cache: false
+    plots:
+      - reports/feature_importance.png:
+          cache: false
+
   export_model:
     cmd: python -m cinematch.serve.export --params params.yaml
     deps:
@@ -244,4 +272,24 @@ stages:
       - search.keep_collections
     metrics:
       - reports/search_index.json:
+          cache: false
+
+  eda:                          # exploratory data analysis -> docs/eda.md (nothing depends on it)
+    cmd: python -m cinematch.analysis.eda --params params.yaml
+    deps:
+      - src/cinematch/analysis/eda.py
+      - data/processed/train_ratings.parquet
+      - data/processed/movies.parquet
+      - data/replay
+      - data/interim
+    params:
+      - eda
+      - als.min_item_ratings
+    outs:
+      - docs/eda.md:
+          cache: false
+      - docs/images/eda:
+          cache: false
+    metrics:
+      - reports/eda_metrics.json:
           cache: false

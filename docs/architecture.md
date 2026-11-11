@@ -25,12 +25,13 @@ flowchart LR
             am["alertmanager :9093"]
             pg["pushgateway :9091"]
             ne["node-exporter"]
+            bb["blackbox-exporter"]
             gf["grafana :3000"]
         end
     end
 
     subgraph host["Host (conda envs)"]
-        dvc["DVC pipeline<br/>15 stages, Spark ALS"]
+        dvc["DVC pipeline<br/>17 stages, Spark ALS"]
         af["Airflow 3<br/>5 DAGs"]
         rp["weekly replay job"]
         feast[("Feast<br/>offline Parquet +<br/>online SQLite")]
@@ -49,6 +50,10 @@ flowchart LR
     prom --> be
     prom --> pg
     prom --> ne
+    prom --> bb
+    bb -. "health probes" .-> fe
+    bb -.-> mlf
+    bb -.-> ms
     prom --> qd
     prom --> am
     am -- webhook --> be
@@ -74,12 +79,13 @@ flowchart LR
 | model-server / model-canary | `mlflow models serve` of a registered pyfunc model. numpy only, no Spark. Decrypts the model with the keyring secret. |
 | mlflow | Experiment tracking for every training run and the Model Registry (aliases `champion`, `challenger`, `previous_champion`). |
 | qdrant | Movie description vectors for semantic search. |
-| prometheus | Scrapes metrics every 15 s from the backend, Pushgateway, node-exporter and Qdrant, and evaluates the 15 alert rules. |
+| prometheus | Scrapes metrics every 15 s from the backend, Pushgateway, node-exporter, Qdrant and the blackbox exporter, and evaluates the 16 alert rules. |
 | alertmanager | Groups firing alerts and sends them to the backend's webhook (shown in the console). Alerts labelled `action=retrain` are picked up by Airflow. |
 | pushgateway | Holds metrics from short jobs that can't be scraped: the weekly replay (drift, hit-rate) and the backup job. |
 | node-exporter | Host CPU, memory and disk, for the HostMemoryHigh / HostDiskAlmostFull alerts. |
+| blackbox-exporter | Calls the health URLs of the frontend, MLflow and the model server (which have no metrics of their own) and reports `probe_success`; ServiceUnreachable fires if one stops answering. |
 | grafana | The dashboard over Prometheus (traffic, latency per model variant, drift, hit-rate, host). |
-| DVC pipeline | The 15 stages that turn raw data into a registered model, features, serving data and the search index (section 2). |
+| DVC pipeline | The 17 stages that turn raw data into a registered model, features, serving data and the search index, plus EDA and feature importance (section 2). |
 | weekly replay job | Plays one held-back week of 2019 ratings as live traffic and measures drift and hit-rate (section 4). |
 | Feast | User and movie features. Offline store = Parquet (training), online store = SQLite (serving). |
 | keyring | `secrets/keyring.json`: the AES keys. Only the model servers (as a Docker secret) and host jobs can read it. |
@@ -115,6 +121,10 @@ flowchart TD
     transform --> embed_movies
     embed_movies --> search_index
     search_index --> qdrant[("Qdrant alias movies")]
+    transform --> eda
+    eda --> edadoc[("docs/eda.md + plots")]
+    train_reranker --> explain
+    explain --> fi[("feature importance<br/>MLflow + console")]
 ```
 
 | Block | Input -> output | What it does |
@@ -136,6 +146,8 @@ flowchart TD
 | serving_store | -> catalogue + histories | Files the backend loads: movie details and each user's history |
 | embed_movies | movies -> vectors | 384-d description vectors (bge-small); quality check on self-retrieval |
 | search_index | vectors -> Qdrant | New collection, then the alias `movies` is switched (blue/green, can roll back) |
+| eda | ratings + movies -> report | Exploratory analysis: distributions, long tail, activity over time, missing values, outliers, training-vs-replay shift; writes `docs/eda.md` with plots |
+| explain | re-ranker -> importance | Shuffles each re-ranker feature on held-out users and measures the NDCG drop; logged to MLflow and shown in the console. Reads the model, never changes it |
 
 ## 3. Serving a recommendation
 

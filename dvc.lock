@@ -616,3 +616,126 @@ stages:
       hash: md5
       md5: 004a17fbc47471a8af61a9cef42bddc1
       size: 1927
+  explain:
+    cmd: python -m cinematch.analysis.explain --params params.yaml
+    deps:
+    - path: data/processed/movies.parquet
+      hash: md5
+      md5: caa6978d25703ff03055519426157d86.dir
+      size: 13553108
+      nfiles: 4
+    - path: data/processed/training_ratings.parquet
+      hash: md5
+      md5: e92bab78c587482420d39deafe1d495f.dir
+      size: 202806387
+      nfiles: 5
+    - path: data/search/movie_vectors.npz
+      hash: md5
+      md5: a1b100d49c150d10f5289287e154a91c
+      size: 96381960
+    - path: models/eval_factors.npz.enc
+      hash: md5
+      md5: e958c927c70e96d7f09e8a7d62cc119f
+      size: 40657599
+    - path: models/reranker.npz.enc
+      hash: md5
+      md5: 59b351879933c0e6302450ffdc9b2b9c
+      size: 12950633
+    - path: src/cinematch/analysis/explain.py
+      hash: md5
+      md5: dacd670621c9a9d0b817cd11280b437d
+      size: 10393
+    - path: src/cinematch/features/compute.py
+      hash: md5
+      md5: a6e576f8ae9fc5edff5df6d4658e448b
+      size: 9173
+    - path: src/cinematch/serve/rerank.py
+      hash: md5
+      md5: 53f394e7734e6af5045b5acf8ef2be03
+      size: 11305
+    - path: src/cinematch/train/train_reranker.py
+      hash: md5
+      md5: 78aacfda1bfcaeaa88af6b1183c1e981
+      size: 14729
+    params:
+      params.yaml:
+        eval.k: 10
+        eval.relevance_threshold: 4.0
+        explain:
+          users: 5000
+          repeats: 2
+          seed: 7
+        features.bayes_prior_weight: 50
+        features.liked_threshold: 4.0
+        features.recent_days: 28
+        reranker:
+          enabled: auto
+          candidates: 100
+          users: 30000
+          test_share: 0.5
+          min_relative_gain: 0.02
+          min_positives: 50
+          sparse_max_ratings: 30
+          learning_rate: 0.05
+          max_iter: 300
+          max_leaf_nodes: 31
+          min_samples_leaf: 100
+          l2_regularization: 1.0
+          seed: 42
+        train.val_start: '2018-07-01'
+    outs:
+    - path: reports/feature_importance.json
+      hash: md5
+      md5: ba0ef59b9d0fc7eeb23a6858dc7a5096
+      size: 1848
+    - path: reports/feature_importance.png
+      hash: md5
+      md5: 7cc3336aa772266465596bcc96c0c1ac
+      size: 38137
+  eda:
+    cmd: python -m cinematch.analysis.eda --params params.yaml
+    deps:
+    - path: data/interim
+      hash: md5
+      md5: 81f881eda127fb0148d72ec98a0fd11e.dir
+      size: 177470345
+      nfiles: 54
+    - path: data/processed/movies.parquet
+      hash: md5
+      md5: caa6978d25703ff03055519426157d86.dir
+      size: 13553108
+      nfiles: 4
+    - path: data/processed/train_ratings.parquet
+      hash: md5
+      md5: 25934cfaccd151789eb1ad235cb9c0b5.dir
+      size: 314321716
+      nfiles: 42
+    - path: data/replay
+      hash: md5
+      md5: 7fcaa2bf4b66d41aea02829577ca5173.dir
+      size: 18850727
+      nfiles: 96
+    - path: src/cinematch/analysis/eda.py
+      hash: md5
+      md5: 12a5e193ee84e06a7e2cd3a5e18c0ea6
+      size: 19445
+    params:
+      params.yaml:
+        als.min_item_ratings: 20
+        eda:
+          report: docs/eda.md
+          images: docs/images/eda
+    outs:
+    - path: docs/eda.md
+      hash: md5
+      md5: 04fe4e7e38666bbb595590a7bfe4f51b
+      size: 3930
+    - path: docs/images/eda
+      hash: md5
+      md5: a9d7883e6a3326619cac50cc93fa5150.dir
+      size: 144852
+      nfiles: 5
+    - path: reports/eda_metrics.json
+      hash: md5
+      md5: ec2d06766b05d70a38054f40abf1688b
+      size: 3672

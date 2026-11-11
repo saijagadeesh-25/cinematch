@@ -170,3 +170,22 @@ tests:
             exp_annotations:
               summary: "Online features lag behind the replayed weeks"
               description: "A weekly replay could not push fresh features to the Feast online store; serving uses stale user/movie stats. See the replay log, then `python -m cinematch.features.store push-week <week>`."
+
+  - name: a service failing its health probe for 2 minutes fires, a healthy one does not
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox", service="frontend", instance="http://frontend:8501/_stcore/health"}'
+        values: '1 0x5'
+      - series: 'probe_success{job="blackbox", service="mlflow", instance="http://mlflow:5000/health"}'
+        values: '1x6'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ServiceUnreachable
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: ServiceUnreachable
+        exp_alerts:
+          - exp_labels: {severity: critical, component: frontend, job: blackbox, service: frontend, instance: "http://frontend:8501/_stcore/health"}
+            exp_annotations:
+              summary: "frontend is not answering its health check"
+              description: "The blackbox exporter got no healthy answer from http://frontend:8501/_stcore/health for 2 minutes. Check `docker compose ps frontend`."

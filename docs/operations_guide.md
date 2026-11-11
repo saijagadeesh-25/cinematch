@@ -34,7 +34,7 @@ with the project.
 
 ```bash
 docker compose up -d mlflow qdrant          # training logs to MLflow; indexing needs Qdrant
-make repro                                  # all 15 DVC stages (first run takes a while)
+make repro                                  # all 17 DVC stages (first run takes a while)
 make up                                     # docker compose up -d (checks the keyring first)
 make status                                 # all services should be "healthy"
 ```
@@ -47,6 +47,9 @@ make status                                 # all services should be "healthy"
 | http://localhost:3000 | Grafana dashboard (view without login; admin / `cinematch`) |
 | http://localhost:9090 | Prometheus |
 | http://localhost:9093 | Alertmanager |
+
+The blackbox exporter has no page of its own: its health probes of the frontend, MLflow and
+the model server show in Grafana ("Service probes" row) and raise `ServiceUnreachable`.
 | http://localhost:8080 | Airflow (when started) |
 
 All of them listen on 127.0.0.1 only.
@@ -85,6 +88,9 @@ A DAG run stays "queued" if Airflow itself is not running.
 | Canary an existing model again (no training) | `make retry-canary TO=6 REASON="..."` |
 | Put an older model back | `make revert-champion TO=4 REASON="..."` (default: `previous_champion`) |
 | Which version is serving? | MLflow -> Models -> `cinematch-recommender`, alias `champion` |
+| Refresh the data analysis (`docs/eda.md`) | `dvc repro eda` |
+| Refresh the feature importance | `dvc repro explain` (needs MLflow running) |
+| See the pipeline in MLflow | `mlflow run . -e <stage> --env-manager local` runs one stage through the MLproject |
 | Feature store state | `make features-status` |
 | Re-push one week of features | `make features-push WEEK=2019-03-18` |
 | Backup / verify / list / restore | `make backup`, `make backup-verify`, `make backup-list`, `make restore` |

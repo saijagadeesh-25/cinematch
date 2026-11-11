@@ -342,3 +342,28 @@ def test_backend_down_gives_friendly_messages_not_crashes(backend):
         at = go(app(), page)
         no_crash(at)
     assert "Backend offline" in "\n".join(str(e.value) for e in at.sidebar.error)
+
+
+def test_console_shows_pipeline_speed_and_feature_importance(backend, monkeypatch):
+    import test_app_ui as me
+
+    extra = [
+        {"stage": "eda", "status": "succeeded", "last_run": "2026-11-11T10:00:00+00:00",
+         "metrics": {"ratings": 25000095, "users": 162541, "density": 0.0026, "seconds": 61.0,
+                     "top_1pct_movies_share_of_ratings": 0.31}},
+        {"stage": "explain", "status": "succeeded", "last_run": "2026-11-11T10:05:00+00:00",
+         "metrics": {"available": True, "k": 10, "users": 5000, "seconds": 120.0,
+                     "ranking": ["als_gap", "content_sim", "als_score"],
+                     "importance": {"als_gap": 0.03, "content_sim": 0.01, "als_score": 0.005}}},
+    ]
+    monkeypatch.setattr(me, "STAGES", me.STAGES + extra)
+    at = go(app(), "🛠️ Pipeline console")
+    no_crash(at)
+    table = next(df.value for df in at.dataframe if "summary" in df.value.columns)
+    summary = dict(zip(table["stage"], table["summary"]))
+    assert summary["explain"] == ("top features: als_gap, content_sim, als_score "
+                                  "(5,000 held-out users)")
+    assert summary["eda"].startswith("25,000,095 ratings · 162,541 users")
+    shown = texts(at)
+    assert "Pipeline speed (seconds per stage, last run)" in shown
+    assert "What drives the hybrid model (feature importance)" in shown

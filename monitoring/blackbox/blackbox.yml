@@ -1,0 +1,10 @@
+# Blackbox exporter: checks services that have no Prometheus metrics of their own
+# (Streamlit frontend, MLflow server, the model server) by calling their health URLs.
+modules:
+  http_2xx:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      valid_status_codes: []      # = any 2xx
+      preferred_ip_protocol: ip4

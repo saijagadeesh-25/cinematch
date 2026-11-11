@@ -6,7 +6,8 @@ end-to-end AIOps pipeline for DA3408. Runs fully on a laptop, no cloud services.
 **Documentation:** [architecture](docs/architecture.md) · [HLD](docs/hld.md) ·
 [LLD](docs/lld.md) · [test plan](docs/test_plan.md) · [test cases](docs/test_cases.md) ·
 [test report](docs/test_report.md) · [user manual](docs/user_manual.md) ·
-[operations guide](docs/operations_guide.md)
+[operations guide](docs/operations_guide.md) · [data and biases](docs/data.md) ·
+[exploratory data analysis](docs/eda.md)
 
 ## Setup
 
@@ -20,6 +21,11 @@ make keys           # encryption keyring (Phase 9) - needed by training and the 
 ```
 
 ## Data pipeline (Phase 1)
+
+Sources, formats and known biases: [docs/data.md](docs/data.md). The `eda` stage
+(`dvc repro eda`) analyses all 25M ratings and regenerates [docs/eda.md](docs/eda.md) with its
+plots: distributions, long tail, activity over time, missing values, outliers and the
+training-vs-replay shift.
 
 ```
 data/raw  --ingest-->  data/interim  --validate-->  reports/validation  --transform-->  data/processed + data/replay
@@ -91,6 +97,11 @@ only re-orders ALS's own candidates, and the statistical canary then decides on 
 `src/cinematch/serve/rerank.py` is the single place the features are computed - for training
 and for serving.
 
+
+**Feature importance** (`explain` stage, `dvc repro explain`): shuffles each of the 11 re-ranker
+features on the held-out users and measures the NDCG@10 drop (permutation importance). Logged to
+MLflow (run `explain`: `importance_<feature>` metrics + bar chart) and shown in the Pipeline
+console. It reads the model and never changes it, so it adds no model version.
 ## Packaging & serving (Phase 4)
 
 ```
@@ -168,10 +179,12 @@ distributions, share of new users / movies), measure **online hit-rate@10** by a
 backend for each active user's top-10 and checking the movies they then rated >= 4, then push
 everything to Prometheus and `monitoring_state/replay_history.jsonl` (shown in the pipeline console).
 
-**Alerts** (15 rules, unit-tested with `promtool test rules`): BackendDown, ModelServerDown,
+**Alerts** (16 rules, unit-tested with `promtool test rules`): BackendDown, ServiceUnreachable, ModelServerDown,
 HighErrorRate, SlowRecommendations, ModelErrors, SearchUnavailable, ReplayBatchRejected, DataDriftDetected,
 OnlineHitRateLow, ReplayNotRunning, BackupStale, FeatureStoreUnavailable, FeaturesBehindReplay, HostMemoryHigh, HostDiskAlmostFull.
-Alerts labelled `action=retrain` trigger retraining (Phase 8b).
+Alerts labelled `action=retrain` trigger retraining (Phase 8b). A blackbox exporter probes the
+health URLs of the services without metrics of their own (frontend, MLflow, model server);
+ServiceUnreachable fires when one stops answering.
 
 ```bash
 ./scripts/check_monitoring.sh    # validate Prometheus/Alertmanager configs + run alert rule tests
@@ -272,7 +285,7 @@ pytest, flake8 and pytest-cov into the active env.
 | Command | What it checks |
 |---|---|
 | `make lint` | flake8 over all Python code |
-| `make test` | 242 tests with line coverage (minimum 85%, `reports/ci/coverage.json`): pipeline stages, retrain triggers, the canary start / promote / rollback / crash-cleanup flows against a real MLflow registry, encryption + tamper detection + backup/restore, the feature store (exact feature values, online/offline skew, weekly pushes), search, backend API incl. privacy rules, and **UI smoke tests** that render every Streamlit page signed in and out (Streamlit AppTest + a fake backend) |
+| `make test` | 250 tests with line coverage (minimum 85%, `reports/ci/coverage.json`): pipeline stages, retrain triggers, the canary start / promote / rollback / crash-cleanup flows against a real MLflow registry, encryption + tamper detection + backup/restore, the feature store (exact feature values, online/offline skew, weekly pushes), search, backend API incl. privacy rules, and **UI smoke tests** that render every Streamlit page signed in and out (Streamlit AppTest + a fake backend) |
 | `make configs` | params.yaml / dvc.yaml, Prometheus + Alertmanager configs and alert-rule unit tests (promtool/amtool in Docker), docker-compose.yml, Grafana JSON |
 | `make dags` | the Airflow DAG file imports cleanly in the `cinematch-airflow` env |
 | `make pipeline-check` | **every DVC stage end to end** on a tiny synthetic dataset in a throwaway folder (MLflow -> SQLite, Qdrant in memory, test embedder), then a second `dvc repro` that must do nothing |

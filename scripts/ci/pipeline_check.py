@@ -44,6 +44,7 @@ OVERRIDES = {
     # whether it *helps* is decided on real data (enabled: auto in params.yaml)
     "reranker": {"enabled": "on", "users": 300, "candidates": 30, "min_positives": 10,
                  "max_iter": 30, "min_samples_leaf": 10},
+    "explain": {"users": 100, "repeats": 1},
 }  # fmt: skip
 
 
@@ -90,6 +91,10 @@ def check(workdir: Path) -> list[str]:
         and m["checks"]["artifacts_encrypted"]["detail"].startswith("2 model file"),
         "feature_store.json": lambda m: m["passed"] is True and m["skew"]["mismatches"] == 0
         and m["skew"]["user_stats"]["checked"] > 0,
+        "feature_importance.json": lambda m: m["available"] is True
+        and set(m["importance"]) == set(m["split_counts"]) and len(m["ranking"]) == 11,
+        "eda_metrics.json": lambda m: m["ratings"] > 0 and len(m["plots"]) == 5
+        and m["missing"]["duplicate_user_movie_pairs"] == 0,
     }
     for name, ok in expect.items():
         try:
@@ -101,7 +106,9 @@ def check(workdir: Path) -> list[str]:
                 "models/als_factors.npz.enc", "models/eval_factors.npz.enc",
                 "models/reranker.npz.enc",
                 "data/serving/user_history.npz", "data/search/movie_vectors.npz",
-                "data/features/user_features.parquet", "data/feature_store/online.db"):  # fmt: skip
+                "data/features/user_features.parquet", "data/feature_store/online.db",
+                "docs/eda.md", "docs/images/eda/genre_shift.png",
+                "reports/feature_importance.png"):  # fmt: skip
         if not (workdir / out).exists():
             problems.append(f"missing output {out}")
     return problems

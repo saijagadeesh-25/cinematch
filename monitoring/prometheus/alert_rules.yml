@@ -11,6 +11,14 @@ groups:
           summary: "Backend API is not answering Prometheus scrapes"
           description: "up{job=\"backend\"} has been 0 for 1 minute. Check `docker compose ps backend`."
 
+      - alert: ServiceUnreachable
+        expr: probe_success{job="blackbox"} == 0
+        for: 2m
+        labels: {severity: critical, component: "{{ $labels.service }}"}
+        annotations:
+          summary: "{{ $labels.service }} is not answering its health check"
+          description: "The blackbox exporter got no healthy answer from {{ $labels.instance }} for 2 minutes. Check `docker compose ps {{ $labels.service }}`."
+
       - alert: ModelServerDown
         expr: cinematch_model_server_up{variant="stable"} == 0
         for: 1m
