@@ -402,6 +402,8 @@ label `variant=stable|canary`.
 `replay_validation_failed_checks{severity}`, `replay_last_success_timestamp_seconds`,
 `features_lag_weeks`, `drift_share` (new users / movies), `drift_mean_rating_shift`, batch size,
 duration and throughput. Backup job: `backup_last_success_timestamp_seconds`.
+The Pushgateway saves pushed metrics to a Docker volume every minute (`--persistence.file`), so a
+restart or a laptop reboot does not empty the replay panels until the next replay.
 
 **PSI** over fixed bins (10 rating bins 0.5-5.0, one bin per genre), probabilities clipped at 1e-4:
 `PSI = sum (a_i - e_i) * ln(a_i / e_i)`. Above 0.2 = significant drift.

@@ -209,6 +209,11 @@ services:
 
   pushgateway:                          # the weekly replay job (runs on the host) pushes here
     image: prom/pushgateway:v1.11.2
+    command:                            # keep pushed metrics on disk: a restart must not lose
+      - --persistence.file=/pushgateway/metrics.db   # the last replay / backup numbers
+      - --persistence.interval=1m
+    volumes:
+      - pushgateway_data:/pushgateway
     ports:
       - "127.0.0.1:9091:9091"
     restart: unless-stopped
@@ -262,4 +267,5 @@ secrets:
 volumes:
   qdrant_data:
   prometheus_data:
+  pushgateway_data:
   grafana_data:

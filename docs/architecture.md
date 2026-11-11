@@ -81,7 +81,7 @@ flowchart LR
 | qdrant | Movie description vectors for semantic search. |
 | prometheus | Scrapes metrics every 15 s from the backend, Pushgateway, node-exporter, Qdrant and the blackbox exporter, and evaluates the 16 alert rules. |
 | alertmanager | Groups firing alerts and sends them to the backend's webhook (shown in the console). Alerts labelled `action=retrain` are picked up by Airflow. |
-| pushgateway | Holds metrics from short jobs that can't be scraped: the weekly replay (drift, hit-rate) and the backup job. |
+| pushgateway | Holds metrics from short jobs that can't be scraped: the weekly replay (drift, hit-rate) and the backup job. Saved to a volume, so they survive restarts. |
 | node-exporter | Host CPU, memory and disk, for the HostMemoryHigh / HostDiskAlmostFull alerts. |
 | blackbox-exporter | Calls the health URLs of the frontend, MLflow and the model server (which have no metrics of their own) and reports `probe_success`; ServiceUnreachable fires if one stops answering. |
 | grafana | The dashboard over Prometheus (traffic, latency per model variant, drift, hit-rate, host). |
