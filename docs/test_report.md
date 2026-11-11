@@ -16,7 +16,7 @@ on the same laptop.
 | DAGs | 5 DAGs import cleanly |
 | Pipeline check | 17 stages on 14,765 synthetic ratings in 160 s; second `dvc repro` did nothing |
 | Production gates | data validation, 11 gate checks, skew check (0 mismatches), search self-retrieval: all pass on real data |
-| Canary decisions on real data | 6 decisions, each one matched what the checks showed (section 4.2) |
+| Canary decisions on real data | 6 decisions, each one matched what the checks showed, plus 2 operator reverts (section 4.2) |
 | Acceptance criteria | **13 of 13 met** (section 6) |
 
 ## 2. CI run
@@ -81,6 +81,8 @@ CI PASSED - report: reports/ci/ci_report.json
 | v6 run 1 | 2019-03-18 | rolled back | `latency_p95` 98 ms vs limit 73 ms from only 28 canary requests; hit-rate +0.048 (95 % CI +0.022..+0.071, p = 0.0002, 671 users) |
 | v6 run 2 | (retry, warm-up + 100 requests) | rolled back | `latency_p95` 98 ms vs limit 76 ms; hit-rate +0.029 (CI +0.005..+0.054, p = 0.027, 616 users) |
 | v6 run 3 | (retry, numpy on 1 thread) | **promoted** | 101 requests, errors 0 %, `latency_p95` 32 ms vs limit 60 ms, hit-rate 0.159 vs 0.139 (+0.019, CI -0.004..+0.042, p = 0.13, 567 users) |
+| revert v6 -> v4 | (operator) | **reverted** | `make revert-champion TO=4`: v4 started on the canary container, traffic moved, alias and model server switched, canary removed - 1 min 24 s, no downtime |
+| revert v4 -> v6 | (operator) | **reverted** | `make revert-champion TO=6`: the same switch back to the hybrid - 1 min 18 s; v6 is the champion |
 
 ### 4.3 Latency investigation (v6)
 
@@ -106,8 +108,8 @@ histogram buckets) is commit `eced95c`.
 |---|---|
 | `make keys-check` | keyring loads, mode 600, encrypt / decrypt and tamper test OK |
 | Encrypted models | v3-v6 factors are ciphertext in the registry and the DVC cache; a modified copy is refused (gate `artifacts_encrypted`) |
-| `make backup` + `make backup-verify` | encrypted backup created and decrypted end to end against its manifest |
-| Restore | covered by `test_backup_create_verify_restore` and `test_in_place_restore_keeps_previous_state`; not yet done on the real backups |
+| `make backup` + `make backup-verify` | encrypted backup created and decrypted end to end against its manifest (11 Nov: 490 files, 653 MB -> 647 MB encrypted in 26.5 s, verified; prune kept the newest 7) |
+| `make restore` | the newest real backup (490 files) decrypted and restored into `restore/cinematch-20261111T173611Z/` without touching live data; also covered by `test_backup_create_verify_restore` and `test_in_place_restore_keeps_previous_state` |
 
 ### 4.5 Pipeline speed and throughput (real data)
 
@@ -199,6 +201,4 @@ cannot see. Plot similarity helps but only a little on these users.
 
 ## 7. Open items
 
-- Revert-champion has been tested automatically (`test_revert_champion_goes_back_without_downtime`)
-  but not yet run on the laptop's real registry.
 - No GitHub-side CI; the pre-push hook is the only gate.

@@ -167,6 +167,7 @@ Result: **PASS** = passed in the latest run.
 | TC-OP06 | N2 | Canary of a slower model (v6, before the fix) | Rolled back on latency even though hit-rate was better | PASS |
 | TC-OP07 | F8 | retry-canary v6 after the threading fix | Promoted, p95 32 ms vs limit 60 ms | PASS |
 | TC-OP08 | N5 | `make keys-check`, `make backup`, `make backup-verify` | Key OK; backup verified end to end | PASS |
-| TC-OP09 | F9 | `make revert-champion` on the real registry | Older version serves, no downtime | Not run yet (automated TC-R15 passes) |
+| TC-OP09 | F9 | `make revert-champion` on the real registry, v6 -> v4 -> v6 | Older version serves, no downtime | PASS (1 min 24 s and 1 min 18 s; v6 champion again) |
 | TC-OP10 | - | `dvc repro eda` on MovieLens 25M | `docs/eda.md` and 5 plots regenerated from all 25M ratings | PASS (25,000,095 ratings in 38 s) |
 | TC-OP11 | F10 | `dvc repro explain` on the v6 re-ranker | Importance for all 11 features, logged to MLflow, shown in the console; no new model version | PASS (2,301 users; top: movie_log_recent) |
+| TC-OP12 | - | `make backup` then `make restore` on the real data | Backup verified; restored into a separate folder, live data untouched | PASS (490 files, 653 MB) |
