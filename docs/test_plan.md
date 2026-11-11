@@ -5,7 +5,8 @@
 The project is graded on the pipeline, so testing aims less at "is the model good" and more at
 **"does every step either do the right thing or stop loudly"**. A wrong model, bad data, a
 broken service or a tampered file should be caught by a test, a gate, or a live check before a
-user sees it. Results of running this plan are in the [test report](test_report.md).
+user sees it. The numbered test cases are in [test cases](test_cases.md), and the results of running them in the
+[test report](test_report.md).
 
 ## 2. Test levels
 

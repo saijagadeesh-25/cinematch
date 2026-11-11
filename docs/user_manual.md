@@ -1,178 +1,198 @@
 # CineMatch - User Manual
 
-Part A is for people using the app. Part B is for the operator who runs the system on the
-laptop. Part C lists problems that actually came up and how to fix them.
+CineMatch suggests movies you are likely to enjoy, and lets you find movies by describing them
+in your own words. You don't need any technical knowledge to use it: everything happens in your
+web browser.
+
+This manual is for people **using** the app. Installing and running it is covered in the
+[operations guide](operations_guide.md).
+
+**Contents**
+1. Opening CineMatch
+2. Creating your profile
+3. Rating movies
+4. Getting recommendations
+5. Discovering movies by description
+6. Checking and changing your ratings
+7. Signing in again and signing out
+8. Privacy
+9. If something goes wrong
+10. Common questions
 
 ---
 
-## Part A - Using the app
+## 1. Opening CineMatch
 
-Open **http://localhost:8501**. The sidebar has your profile and the pages.
+Open your web browser (Chrome, Firefox or Edge) and go to **http://localhost:8501**.
 
-### A1. Profiles
+You will see the welcome page. The panel on the left (the **sidebar**) is where you create a
+profile or sign in, and where you move between pages.
 
-| Option | What to do |
-|---|---|
-| **New** | Type your name and choose a PIN of 4-12 digits. Write down the **profile number** you get; you need it to sign in. |
-| **Sign in** | Profile number + PIN. Tick "Remember me" to stay signed in on this browser for 30 days. |
-| **MovieLens** | Load a public demo user from the dataset to see recommendations for someone with a long history. No PIN. |
+![Welcome page](images/01_welcome.png)
 
-Your profile and ratings are private: nobody else can see or change them, and no page lists
-other profiles. After 5 wrong PINs the profile is locked for 5 minutes. Use **Sign out** on a
-shared computer.
-
-### A2. Pages
-
-| Page | What it does |
-|---|---|
-| 🎯 **Recommendations** | Your top movies. The note at the top says why: 🔥 *Popular* (we don't know your taste yet), ✨ *Personalised from the movies you rated* (new profile), 🎯 *Personalised from your full rating history* (MovieLens user). Movies you already rated never come back. |
-| 🔎 **Discover** | Describe a movie in your own words ("a heist that goes wrong"), filter by genre or years. **More like this** shows films with a similar plot. Works without a profile. |
-| ⭐ **Rate movies** | Search by title or pick a genre, press **☆ Rate**, choose ½ to 5 stars, **Save rating**. About five ratings are enough to start; each new rating changes your recommendations straight away. |
-| 📋 **My ratings** | Everything you rated, with a button to remove a rating. Your taste summary (average rating, share liked, top genres) is in the sidebar. |
-| 🛠️ **Pipeline console** | For operators: pipeline stages and their reports, live monitoring, alerts, feature store, retraining and canary history, and the model registry. |
-| ❓ **Help** | A short version of this section. |
-
-Movie cards show the poster (or a coloured tile), year, genres, average rating and how many
-people rated it in the last 4 weeks.
-
-If a red message appears, a service is not reachable. The rest of the app keeps working: for
-example, if search is down you can still get recommendations.
+A green **"All services running"** box at the top of the sidebar means everything is working.
 
 ---
 
-## Part B - Operator guide
+## 2. Creating your profile
 
-### B1. Requirements
+You need a profile so CineMatch can learn what you like. It takes less than a minute.
 
-- Linux laptop with 14 GB RAM or more, and enough free disk for MovieLens 25M, the DVC cache
-  and the MLflow store
-- Docker with Docker Compose v2
-- Miniconda
-- Close Chrome (or other heavy programs) while **training** runs; Spark uses up to 5 GB.
+1. In the sidebar, under **Start here**, click the **New** tab.
+2. Type your name.
+3. Choose a **PIN** of 4 to 12 digits (numbers only) and type it again in **Repeat PIN**.
+4. Leave **Remember me on this device** ticked if this is your own computer.
+5. Click **Create profile**.
 
-### B2. First-time setup
+![Creating a profile](images/02_new_profile.png)
 
-```bash
-git clone https://github.com/saijagadeesh-25/cinematch.git && cd cinematch
-conda env create -f environment.yml        # env "cinematch", Python 3.11
-conda activate cinematch
-pip install -e .
-export SPARK_LOCAL_IP=127.0.0.1
-dvc pull                                    # raw data from the local DVC remote
-make keys                                   # creates secrets/keyring.json
-```
+A green message shows your **profile number** (for example 10000003).
+**Write it down.** You need the profile number and your PIN to sign in on another device.
 
-**Copy `secrets/keyring.json` somewhere off the laptop** (USB stick or password manager).
-Without it, encrypted models and backups cannot be opened. Never commit it; it is in
-`.gitignore`.
+![Profile created, with the profile number](images/03_profile_created.png)
 
-Airflow lives in its own env (`cinematch-airflow`, Airflow 3.3) so its packages never clash
-with the project.
-
-### B3. Build everything and start the services
-
-```bash
-docker compose up -d mlflow qdrant          # training logs to MLflow; indexing needs Qdrant
-make repro                                  # all 15 DVC stages (first run takes a while)
-make up                                     # docker compose up -d (checks the keyring first)
-make status                                 # all services should be "healthy"
-```
-
-| Address | Service |
-|---|---|
-| http://localhost:8501 | the app |
-| http://localhost:8000/docs | API documentation |
-| http://localhost:5000 | MLflow (runs and model registry) |
-| http://localhost:3000 | Grafana dashboard (view without login; admin / `cinematch`) |
-| http://localhost:9090 | Prometheus |
-| http://localhost:9093 | Alertmanager |
-| http://localhost:8080 | Airflow (when started) |
-
-All of them listen on 127.0.0.1 only.
-
-### B4. Start Airflow
-
-```bash
-conda activate cinematch-airflow
-export AIRFLOW_HOME=~/airflow-cinematch
-export AIRFLOW__CORE__DAGS_FOLDER=~/cinematch/airflow/dags
-export AIRFLOW__CORE__LOAD_EXAMPLES=False
-export AIRFLOW__API__HOST=127.0.0.1 AIRFLOW__API__PORT=8080
-export CINEMATCH_REPO=~/cinematch
-export CINEMATCH_PYTHON=~/miniconda3/envs/cinematch/bin/python
-airflow standalone
-```
-
-| DAG | What it does |
-|---|---|
-| `cinematch_weekly` | replay the next week -> decide -> start a retrain if needed |
-| `cinematch_alert_watch` | every 5 minutes: a new `action=retrain` alert starts a retrain |
-| `cinematch_retrain` | train -> gate -> register -> canary -> promote or roll back |
-| `cinematch_revert_champion` | put an older model back (parameters `to_version`, `reason`) |
-| `cinematch_backup` | nightly at 02:17: key check -> encrypted backup + verify -> prune |
-
-A DAG run stays "queued" if Airflow itself is not running.
-
-### B5. Everyday commands
-
-| Task | Command |
-|---|---|
-| Replay the next week of traffic | `make replay` |
-| Replay status | `python -m cinematch.monitoring.replay --status` |
-| Retrain / canary state | `python -m cinematch.retrain.cycle status` |
-| Would a retrain be triggered now? | `python -m cinematch.retrain.cycle decide` |
-| Canary an existing model again (no training) | `make retry-canary TO=6 REASON="..."` |
-| Put an older model back | `make revert-champion TO=4 REASON="..."` (default: `previous_champion`) |
-| Which version is serving? | MLflow -> Models -> `cinematch-recommender`, alias `champion` |
-| Feature store state | `make features-status` |
-| Re-push one week of features | `make features-push WEEK=2019-03-18` |
-| Backup / verify / list / restore | `make backup`, `make backup-verify`, `make backup-list`, `make restore` |
-| Check the keyring | `make keys-check` |
-| Rotate the key | `make keys-rotate`, then `docker compose up -d --force-recreate model-server` |
-| Stop everything (data kept) | `make down` |
-
-### B6. Reading a canary result
-
-The retrain DAG and `retry-canary` print four checks. All must pass:
-
-```
-canary_traffic PASS  101 canary requests (need 100)
-error_rate     PASS  canary 0.0% vs stable 0.0% (max 2.0%)
-latency_p95    PASS  canary 32 ms vs stable 10 ms (max 60 ms)
-hit_rate       PASS  challenger 0.159 vs champion 0.139 on 567 users ...
-                     difference +0.019, 95% CI -0.004..+0.042, McNemar p=0.126 (needs CI low >= -0.020)
-```
-
-- `hit_rate` passes when the lower end of the confidence interval is -0.02 or higher: the new
-  model is at most 2 points worse, with 95 % confidence. The p-value says whether the
-  difference is significant; it does not decide.
-- On a rollback the old champion keeps serving and nothing else changes. The history is in the
-  Pipeline console and in `monitoring_state/canary_history.jsonl`.
-
-### B7. Development
-
-```bash
-make dev-deps      # pytest, flake8, pytest-cov
-make hooks         # pre-push hook: CI runs before every git push
-make ci            # lint, tests + coverage, configs, DAGs, full pipeline check
-```
-
-A failing check blocks the push. `git push --no-verify` skips it, for emergencies only.
+> **Just looking?** You can try the *Discover* page without a profile. The **MovieLens** tab
+> loads a sample user from the movie database, so you can see recommendations for someone who
+> has rated many movies.
 
 ---
 
-## Part C - Troubleshooting
+## 3. Rating movies
 
-| Problem | Cause | Fix |
-|---|---|---|
-| Laptop freezes during training | out of memory (Spark + browser) | close Chrome; `spark.driver_memory` is 5g in params.yaml |
-| DAG run stays "queued" | Airflow not running | start `airflow standalone` (B4) |
-| Red "model not reachable" in the app | model-server down or starting | `docker compose ps`; `docker compose up -d model-server` |
-| Model server fails to start: keyring error | `secrets/keyring.json` missing or wrong | restore it from your safe copy; `make keys-check` |
-| Search shows "unavailable" | Qdrant down or index missing | `docker compose up -d qdrant`; `dvc repro search_index` |
-| Taste summary / recent activity missing | feature store unavailable or behind | `make features-status`; `make features-rebuild` |
-| Canary rolled back on latency | new model slower under load | check the 4 lines (B6); run the latency probes before changing any limit |
-| `git push` fails with 403 | expired GitHub token | create a new token, `git credential reject` the old one, push and type the token at the prompt |
-| `git push` cannot connect | no network | the commit is safe locally; push later |
-| `dvc repro` reruns stages for no reason | Python cache files | `.dvcignore` must have `__pycache__/` and `*.pyc` (CI checks this) |
-| Alert BackupStale | nightly backup did not run | `make backup`; check the `cinematch_backup` DAG |
+CineMatch learns your taste from your ratings. **Five ratings are enough to start.**
+
+1. Click **⭐ Rate movies** in the sidebar.
+2. Find a movie you have seen. Popular movies are shown first; you can also type part of a
+   title in **Search by title** or choose a **Genre**.
+3. Click **☆ Rate** under the movie.
+4. Move the slider to your rating (½ star to 5 stars) and click **Save rating**.
+
+![Rating a movie](images/04_rate_movie.png)
+
+A rated movie shows your stars in green ("you: 4★"). The sidebar shows your average rating
+and your favourite genres once you have rated a few movies.
+
+![Movies after rating](images/05_rated.png)
+
+**Tip:** rate movies you disliked too. A low rating helps as much as a high one.
+
+---
+
+## 4. Getting recommendations
+
+Click **🎯 Recommendations** in the sidebar.
+
+![Recommendations](images/06_recommendations.png)
+
+The blue note at the top tells you why you got these movies:
+
+| Note | What it means |
+|---|---|
+| 🔥 *Popular, highly rated movies - rate a few movies to personalise these.* | You haven't rated enough movies yet, so you see well-liked movies. |
+| ✨ *Personalised from the 5 movies you rated.* (the number changes) | The list is based on your ratings in this app. |
+| 🎯 *Personalised from your full rating history.* | A MovieLens sample user with a long history. |
+
+Each movie card shows:
+- the title, year and genres,
+- the average rating and how many people rated it,
+- 🔥 how many people rated it in the last 4 weeks (when it is popular right now),
+- **☆ Rate** to rate it, and **More like this** to find similar movies.
+
+You can show 10, 20 or 30 movies with the menu at the top. **↻ Refresh** loads the list again.
+Every new rating changes your recommendations straight away. Movies you have already rated are
+never recommended again.
+
+---
+
+## 5. Discovering movies by description
+
+Click **🔎 Discover**. Describe the kind of movie you are in the mood for, in normal words, and
+press **Enter**. For example: *"a heist that goes wrong"* or *"a dog trying to get home"*. You
+can also click one of the example buttons.
+
+![Discover](images/07_discover.png)
+
+CineMatch looks at the story, genres and title of every movie and shows the closest matches.
+The green "80% match" label shows how close each movie is to your description. You can narrow
+the results by **Genre** and **Released between** years.
+
+Click **More like this** on any movie to see movies with a similar story. **← Back to search**
+returns to your results.
+
+![More like this](images/08_more_like_this.png)
+
+Discover works without a profile.
+
+---
+
+## 6. Checking and changing your ratings
+
+- **See all your ratings:** click **📋 My ratings**. Click **Remove** next to a rating you
+  didn't mean.
+- **Change a rating:** find the movie on any page, click **★ 4 · change** under it, move the
+  slider and click **Save rating**.
+
+![My ratings](images/09_my_ratings.png)
+
+---
+
+## 7. Signing in again and signing out
+
+**Sign in** (on a new device, or after signing out):
+1. In the sidebar, click the **Sign in** tab.
+2. Type your **profile number** and **PIN**.
+3. Click **Sign in**.
+
+![Sign in](images/10_sign_in.png)
+
+If you ticked *Remember me*, this browser keeps you signed in for 30 days.
+
+**Sign out:** click **Sign out** in the sidebar. Always do this on a shared computer.
+
+---
+
+## 8. Privacy
+
+- Your profile and ratings are **private**. Nobody else can see or change them, and no page
+  shows a list of other people's profiles.
+- Your PIN is never stored as you typed it; CineMatch only keeps a scrambled version that
+  cannot be turned back into the PIN.
+- After **5 wrong PINs** in a row, the profile is locked for **5 minutes**, to stop someone
+  guessing it.
+- Everything runs on this computer. Nothing is sent to the internet except loading movie
+  posters.
+
+---
+
+## 9. If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| A red **"Backend offline"** box in the sidebar | CineMatch is not running. Ask the person who runs it to start it. |
+| A yellow **"Recommendations degraded"** box | Recommendations are briefly unavailable. Search, ratings and Discover still work. Try again in a minute. |
+| A red message on a page | That part is briefly unavailable; the rest of the app keeps working. Click **↻ Refresh** or try again later. |
+| **"Wrong profile number or PIN"** | Check both. After 5 wrong tries, wait 5 minutes. |
+| **"Your session has expired - please sign in again"** | Sign in again with your profile number and PIN. |
+| A movie has no poster | Some movies have no poster in the database; a coloured tile with the title is shown instead. |
+| Discover finds nothing | Use fewer filters, or describe the movie differently. |
+
+---
+
+## 10. Common questions
+
+**I forgot my profile number.** It was shown when you created the profile. If you ticked
+*Remember me*, it is also shown in the sidebar under your name ("Profile #...") on that browser.
+
+**I forgot my PIN.** For your privacy the PIN cannot be shown or reset from the app. Create a
+new profile, or ask the person who runs CineMatch.
+
+**Why do I only see popular movies?** You need at least 5 ratings for personal picks. The box at
+the top of *Recommendations* shows how many more you need.
+
+**Why did my recommendations change?** They update every time you rate a movie. CineMatch's
+model is also improved from time to time with newer data.
+
+**What is the Pipeline console page?** A technical page for the people running CineMatch. You
+don't need it.
+
+**Is there help inside the app?** Yes: click **❓ Help** in the sidebar.

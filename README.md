@@ -4,8 +4,9 @@ Personalized movie recommendation (Spark ALS) with semantic movie search, built 
 end-to-end AIOps pipeline for DA3408. Runs fully on a laptop, no cloud services.
 
 **Documentation:** [architecture](docs/architecture.md) · [HLD](docs/hld.md) ·
-[LLD](docs/lld.md) · [test plan](docs/test_plan.md) · [test report](docs/test_report.md) ·
-[user manual](docs/user_manual.md)
+[LLD](docs/lld.md) · [test plan](docs/test_plan.md) · [test cases](docs/test_cases.md) ·
+[test report](docs/test_report.md) · [user manual](docs/user_manual.md) ·
+[operations guide](docs/operations_guide.md)
 
 ## Setup
 

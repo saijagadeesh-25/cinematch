@@ -154,39 +154,197 @@ stays bounded. Everything is stored in one encrypted file (purpose `model-rerank
 | latency | p95 of 200 requests < 200 ms |
 | beats_popularity | ALS NDCG@10 > popularity NDCG@10 on returning users (from train_eval) |
 
-## 5. Backend API
+## 5. Endpoint definitions and IO specification
 
-All errors have the shape `{"error": {"code", "message", "request_id"}}`.
+The backend is the only public interface (FastAPI, `http://localhost:8000`). Its live,
+clickable OpenAPI spec is at `/docs`; this section is the same contract in writing. Request
+and response models are in `backend/app/schemas.py`, and FastAPI checks every request against
+them before any code runs.
 
-| Method + path | Purpose | Auth |
+### 5.1 Conventions
+
+| Item | Rule |
+|---|---|
+| Format | JSON in and out (`Content-Type: application/json`), UTF-8 |
+| Authentication | app profiles (ids from 10,000,000) need `Authorization: Bearer <token>` from sign-up or sign-in, for their own profile only. MovieLens users (ids below 10,000,000) are public demo personas |
+| Request id | every response has an `X-Request-ID` header (sent by the client or generated); errors repeat it in the body |
+| Errors | always `{"error": {"code": str, "message": str, "request_id": str}}` |
+| Validation | wrong types or out-of-range values -> **422** `validation_error`, the message names the field |
+| Rating values | 0.5, 1.0, ..., 5.0 (half stars); anything else -> 422 |
+
+**Error codes**
+
+| Code | HTTP | When |
 |---|---|---|
-| GET /health | status of model server, canary, MLflow, search, feature store | - |
-| GET /metrics | Prometheus metrics | - |
-| POST /alerts/webhook | Alertmanager notifications | - |
-| GET /movies/search?q= | title search | - |
-| GET /movies/semantic-search?q=&genre=&year_from=&year_to= | search by meaning | - |
-| GET /movies/popular, /movies/genres, /movies/{id}, /movies/{id}/similar | catalogue | - |
-| POST /users | create a profile (name + 4-12 digit PIN), returns a session | - |
-| POST /auth/login, /auth/logout, GET /auth/me | sessions | token for logout / me |
-| GET /users/examples | MovieLens demo personas | - |
-| GET /users/{id}, /users/{id}/features | profile and its stats | own profile only for app profiles |
-| GET, PUT /users/{id}/ratings; DELETE /users/{id}/ratings/{movie} | ratings | own profile only for app profiles |
-| GET /users/{id}/recommendations?k= | recommendations | own profile only for app profiles |
-| POST /recommendations | stateless recommendations from given ratings | - |
-| GET /pipeline/stages, runs, models, monitoring, alerts, features, retraining | pipeline console data | - |
-
-| Error code | HTTP | When |
-|---|---|---|
-| bad_request | 400 | invalid input |
-| auth_required | 401 | no / expired token for a private profile |
-| forbidden | 403 | someone else's profile |
+| validation_error | 422 | a request field fails its schema |
+| bad_request | 400 | input is valid but inconsistent (e.g. `year_from` > `year_to`) |
+| auth_required | 401 | no token, expired token, or wrong profile number / PIN (same message, no hints) |
+| forbidden | 403 | a valid token for another profile |
 | not_found | 404 | unknown user or movie |
 | too_many_attempts | 429 | 5 wrong PINs -> locked for 5 minutes |
-| model_unavailable | 503 | model server down or bad answer |
+| model_unavailable | 503 | model server down or answered badly |
 | search_unavailable | 503 | Qdrant down or no index |
 | store_unavailable | 503 | app database problem |
+| internal_error | 500 | anything unexpected (logged with the request id) |
 
-**Security details.** PIN hashes: PBKDF2-SHA256 with a random salt. Session tokens are random,
+### 5.2 Shared response objects
+
+**Movie**
+
+| Field | Type | Meaning |
+|---|---|---|
+| movie_id | int | MovieLens id |
+| title | str | without the year |
+| year | int or null | release year |
+| genres | list[str] | MovieLens genres |
+| overview | str or null | TMDB plot summary |
+| poster_url | str or null | TMDB poster image |
+| n_ratings | int | ratings in the training data |
+| avg_rating | float or null | mean rating |
+| bayes_rating | float or null | rating pulled towards the global mean (Feast) |
+| ratings_recent | int or null | ratings in the last 4 weeks (Feast) |
+| popularity_rank | int or null | 1 = most rated movie (Feast) |
+
+The three Feast fields are `null` when the feature store is unavailable; nothing else changes.
+
+**User**: `user_id` int, `name` str, `kind` `"app"` or `"movielens"`, `n_ratings` int (ratings made
+in the app), `n_history` int (ratings in the MovieLens training data), `created_at` datetime or null.
+
+**Session**: `user` (User), `token` str, `expires_at` datetime (30 days), `pin_was_set` bool
+(true when an old profile without a PIN set one at first sign-in).
+
+### 5.3 Recommendations
+
+**GET /users/{user_id}/recommendations**
+
+| Input | Type | Rule |
+|---|---|---|
+| user_id (path) | int | existing user; app profile needs its own token |
+| k (query) | int | 1-50, default 10 |
+
+Output **200** `RecommendationResponse`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| user_id | int or null | the user |
+| strategy | `"als"`, `"fold_in"` or `"popularity"` | how the list was made (section 4.2) |
+| explanation | str | the sentence shown to the user: als "Personalised from your full rating history.", fold_in "Personalised from the N movies you rated.", popularity "Popular, highly rated movies - rate a few movies to personalise these." |
+| ratings_used | int | app ratings used for fold-in |
+| model_variant | `"stable"` or `"canary"` | which model server answered |
+| items | list of Movie + `rank` int (1 = best) + `score` float | the recommendations, best first |
+
+Errors: 401, 403, 404, 422, 503 `model_unavailable`.
+
+Example (MovieLens user 42, k = 2; values shortened and illustrative):
+
+```json
+GET /users/42/recommendations?k=2
+200 {"user_id": 42, "strategy": "als", "ratings_used": 0, "model_variant": "stable",
+     "explanation": "Personalised from your full rating history.",
+     "items": [{"rank": 1, "score": 1.8, "movie_id": 2571, "title": "Matrix, The", "year": 1999,
+                "genres": ["Action", "Sci-Fi", "Thriller"], "n_ratings": 80000, "avg_rating": 4.2,
+                "bayes_rating": 4.2, "ratings_recent": 200, "popularity_rank": 4,
+                "overview": "...", "poster_url": "..."},
+               {"rank": 2, "...": "..."}]}
+```
+
+**POST /recommendations** (stateless, no profile)
+
+| Body field | Type | Rule |
+|---|---|---|
+| ratings | object movieId -> rating | optional; each rating 0.5-5.0 in half steps |
+| exclude | list[int] | optional; movies never to return |
+| k | int | 1-50, default 10 |
+
+Output **200** `RecommendationResponse` (`user_id` null). Errors: 422, 503.
+
+### 5.4 Movies and search
+
+| Endpoint | Inputs | Output 200 | Errors |
+|---|---|---|---|
+| GET /movies/search | `q` str (title part, max 100, may be empty), `genre` str (max 40), `limit` 1-100 (20) | `MovieList`: `items` list[Movie], `total` int (all matches) | 422 |
+| GET /movies/popular | `limit` 1-100 (20) | `MovieList` | 422 |
+| GET /movies/genres | - | list[str] | - |
+| GET /movies/{movie_id} | `movie_id` int | Movie | 404 |
+| GET /movies/semantic-search | `q` str 2-300 (required), `genre` str, `year_from`, `year_to` 1870-2100, `limit` 1-50 (10) | `SemanticSearchResponse` | 400, 422, 503 `search_unavailable` |
+| GET /movies/{movie_id}/similar | `movie_id` int, `genre` str, `limit` 1-50 (10) | `SemanticSearchResponse` (the movie itself left out) | 404, 422, 503 |
+
+`SemanticSearchResponse`: `query` str, `items` list of Movie + `score` float (cosine similarity
+-1..1, shown as "% match"), `model` str (embedding model name), `took_ms` float.
+
+### 5.5 Profiles, sign-in and ratings
+
+| Endpoint | Input | Output | Errors |
+|---|---|---|---|
+| POST /users | body `name` str 1-60 (not blank), `pin` str of 4-12 digits | **201** Session | 422 |
+| POST /auth/login | body `user_id` int, `pin` str of 4-12 digits | 200 Session | 401, 422, 429 |
+| POST /auth/logout | Bearer token | **204** (token deleted) | - |
+| GET /auth/me | Bearer token | 200 User | 401 |
+| GET /users/examples | - | list[int]: MovieLens demo user ids | - |
+| GET /users/{user_id} | path id (+ token for app profiles) | User | 401, 403, 404 |
+| GET /users/{user_id}/features | path id (+ token) | `UserFeatures` | 401, 403, 404 |
+| GET /users/{user_id}/ratings | path id (+ token) | `RatingList`: `user_id`, `items` list of {`movie_id`, `rating`, `title`, `rated_at`} | 401, 403, 404 |
+| PUT /users/{user_id}/ratings | body `movie_id` int, `rating` float (half steps 0.5-5.0) | Rating (insert or update) | 400 (movie not in the catalogue), 401, 403, 404 (unknown user), 422 |
+| DELETE /users/{user_id}/ratings/{movie_id} | path ids (+ token) | **204** | 401, 403, 404 (not rated in the app) |
+
+`UserFeatures`: `user_id`, `source` (`"feature_store"` for MovieLens users, `"computed"` from app
+ratings with the same definitions, `"unavailable"`), `n_ratings`, `mean_rating`, `rating_std`,
+`liked_share` (share rated 4 or more), `days_active`, `ratings_recent`, `top_genres` (up to 3).
+
+Example sign-up:
+
+```json
+POST /users {"name": "Sai", "pin": "2468"}
+201 {"user": {"user_id": 10000003, "name": "Sai", "kind": "app", "n_ratings": 0, "n_history": 0,
+              "created_at": "2026-11-07T10:00:00Z"},
+     "token": "Qm9...", "expires_at": "2026-12-07T10:00:00Z", "pin_was_set": false}
+```
+
+### 5.6 Operations and pipeline console
+
+| Endpoint | Input | Output |
+|---|---|---|
+| GET /health | - | `status` `"ok"` or `"degraded"` (model server or app database down), `model_server` bool, `canary_model_server` bool or null (null = no canary), `mlflow` bool, `search` bool, `feature_store` bool, `catalogue_movies` int, `history_users` int |
+| GET /metrics | - | Prometheus text format (section 6) |
+| POST /alerts/webhook | Alertmanager payload: `status`, `receiver`, `alerts` list of {`status`, `labels`, `annotations`, `startsAt`} | 204; counted in `cinematch_alerts_received_total` |
+| GET /pipeline/stages | - | `stages` list of {`stage`, `status` succeeded / failed / not_run, `last_run`, `metrics`}, `validation_tables`, `gate_checks` |
+| GET /pipeline/runs | `limit` 1-100 (15) | `available` bool, `runs` (recent MLflow runs with params, metrics, tags) |
+| GET /pipeline/models | - | `available`, `model_name`, `versions` (registry versions with aliases and tags) |
+| GET /pipeline/monitoring | `limit` 1-500 (60) | `available`, `weeks` (one replay record per week: counts, drift PSI, hit-rate, batch checks) |
+| GET /pipeline/alerts | - | `available`, `alerts` active in Alertmanager |
+| GET /pipeline/features | - | `offline` (snapshot report), `apply` (skew check), `last_push`, `last_replayed_week`, `lag_weeks` int, `online_available` bool, `error` |
+| GET /pipeline/retraining | `limit` 1-200 (20) | `available`, `state`, `canary` (active canary or `{"active": false}`), `decisions`, `canaries` (history) |
+
+The pipeline endpoints never fail because a report is missing: they answer `available: false`
+with an `error` text, and the console shows "not run yet".
+
+### 5.7 Model server (internal)
+
+Called only by the backend: `POST {MODEL_URL}/invocations` (MLflow scoring protocol).
+
+Input (one row per request):
+
+| Column | Type | Meaning |
+|---|---|---|
+| user_id | long, optional | known user -> `als` |
+| ratings_json | string, optional | JSON object movieId -> rating, for fold-in |
+| exclude_json | string, optional | JSON list of movieIds never to return (e.g. the user's whole history) |
+| k | long, optional | number of results (default 10) |
+
+```json
+POST /invocations {"dataframe_records": [{"user_id": 42, "ratings_json": "{}",
+                                          "exclude_json": "[1, 2, 3]", "k": 10}]}
+200 {"predictions": [{"strategy": "als", "movie_ids": [2571, 4993, ...],
+                      "scores": [1.83, 1.79, ...], "ratings_used": 0}]}
+```
+
+Bad input (k out of range, ratings that are not valid JSON, unknown strategy) -> HTTP 400 from
+MLflow; the backend turns any failure into 503 `model_unavailable`. The backend also drops
+movie ids it doesn't know, so a stale model can never show a broken card.
+
+### 5.8 Security and routing details
+
+**PINs and sessions.** PIN hashes: PBKDF2-SHA256 with a random salt. Session tokens are random,
 only their SHA-256 is stored, 30-day expiry. There is no endpoint that lists profiles.
 
 **Canary routing** (`model_client.py`): per request, with probability `CANARY_WEIGHT` (0.1) the

@@ -74,7 +74,15 @@ flowchart LR
 | model-server / model-canary | `mlflow models serve` of a registered pyfunc model. numpy only, no Spark. Decrypts the model with the keyring secret. |
 | mlflow | Experiment tracking for every training run and the Model Registry (aliases `champion`, `challenger`, `previous_champion`). |
 | qdrant | Movie description vectors for semantic search. |
+| prometheus | Scrapes metrics every 15 s from the backend, Pushgateway, node-exporter and Qdrant, and evaluates the 15 alert rules. |
+| alertmanager | Groups firing alerts and sends them to the backend's webhook (shown in the console). Alerts labelled `action=retrain` are picked up by Airflow. |
+| pushgateway | Holds metrics from short jobs that can't be scraped: the weekly replay (drift, hit-rate) and the backup job. |
+| node-exporter | Host CPU, memory and disk, for the HostMemoryHigh / HostDiskAlmostFull alerts. |
+| grafana | The dashboard over Prometheus (traffic, latency per model variant, drift, hit-rate, host). |
+| DVC pipeline | The 15 stages that turn raw data into a registered model, features, serving data and the search index (section 2). |
+| weekly replay job | Plays one held-back week of 2019 ratings as live traffic and measures drift and hit-rate (section 4). |
 | Feast | User and movie features. Offline store = Parquet (training), online store = SQLite (serving). |
+| keyring | `secrets/keyring.json`: the AES keys. Only the model servers (as a Docker secret) and host jobs can read it. |
 | Airflow | Only orchestrates. Every task runs a command of this project in the `cinematch` env. |
 
 ## 2. Data and model pipeline (DVC)
@@ -109,12 +117,25 @@ flowchart TD
     search_index --> qdrant[("Qdrant alias movies")]
 ```
 
-| Group | Stages |
-|---|---|
-| Data | ingest, validate, transform, training_set |
-| Features | features, feature_store |
-| Model | train_eval, train_final, train_reranker, export_model, sanity_gate, register |
-| Serving data | serving_store, embed_movies, search_index |
+| Block | Input -> output | What it does |
+|---|---|---|
+| raw data | - | MovieLens 25M CSVs + TMDB metadata, versioned with DVC |
+| ingest | CSV -> Parquet | Reads with explicit Spark schemas so types never drift |
+| validate | Parquet -> report | Great Expectations checks (ranges, duplicates, missing movies). Critical failure = pipeline stops |
+| transform | -> movies, training ratings, replay weeks | Cleans titles and genres, joins TMDB plots, splits at 2019-01-01; ratings after it become 47 weekly replay batches |
+| replay weeks | - | The "future" traffic; the weekly job plays them one by one |
+| training_set | ratings (+ replay weeks) -> training ratings | On a retrain, adds the replay weeks up to `retrain.through_week` |
+| train_eval | -> eval factors, metrics | Trains ALS and the popularity baseline on older data and scores them on the newest weeks (NDCG, hit-rate, ...) |
+| train_final | -> final factors | Retrains ALS on all training ratings; factors saved encrypted |
+| features | -> offline features | User and movie features as of the end of the training data |
+| feature_store | -> Feast online store | Registers features, loads the online store, skew check (online must equal offline) |
+| train_reranker | factors + features -> re-ranker | Learns the hybrid re-ranker on held-out weeks; switches it on only if it beats ALS by 2 % |
+| export_model | factors + re-ranker -> MLflow model | Packages everything as a numpy-only pyfunc model |
+| sanity_gate | model -> gate report | 11 checks; one failure stops the pipeline |
+| register | model -> registry | New version with alias `challenger` |
+| serving_store | -> catalogue + histories | Files the backend loads: movie details and each user's history |
+| embed_movies | movies -> vectors | 384-d description vectors (bge-small); quality check on self-retrieval |
+| search_index | vectors -> Qdrant | New collection, then the alias `movies` is switched (blue/green, can roll back) |
 
 ## 3. Serving a recommendation
 
@@ -140,6 +161,18 @@ sequenceDiagram
     Note over B,M: model down or bad answer -> HTTP 503, the rest of the app keeps working
 ```
 
+| Step | Explanation |
+|---|---|
+| 1-2 | The frontend only knows the backend's URL. A signed-in app profile sends its session token. |
+| 3 | The backend checks the token belongs to this profile, then loads the user's MovieLens history (to exclude seen movies) and their app ratings. |
+| 4 | During a canary, 10 % of requests go to the challenger's server; otherwise everything goes to the champion's. |
+| 5 | One row: `user_id` for a known user, `ratings_json` for fold-in, `exclude_json`, `k`. |
+| 6 | The model picks ALS, fold-in or popularity, takes the top 100 candidates. |
+| 7 | The re-ranker re-orders the 100 candidates; the top k are returned. |
+| 8 | Movie ids, scores and the strategy used. |
+| 9 | Live movie features (recent activity, Bayesian rating, popularity rank) from Feast, in one batched read. |
+| 10-11 | The answer says which strategy and which model variant answered; the frontend draws the cards. |
+
 ## 4. Monitoring, retraining and canary loop
 
 ```mermaid
@@ -163,6 +196,21 @@ flowchart TD
     rollback --> cleanup
 ```
 
+| Block | Explanation |
+|---|---|
+| Weekly replay | Takes the next held-back week, validates it, measures drift (PSI of rating and genre distributions vs training) and the online hit-rate@10 of returning and new users. |
+| Pushgateway -> Prometheus | Replay metrics are pushed, then scraped, so alerts and Grafana see them. |
+| push week to Feast | Updates the online features with that week, then reads a sample back to verify. |
+| alert rules / Alertmanager | DataDriftDetected and OnlineHitRateLow carry `action=retrain`. |
+| cinematch_alert_watch | Every 5 minutes; starts a retrain once per new `action=retrain` alert. |
+| decide | Retrain if drift, low hit-rate or a model older than 8 replayed weeks, unless one is running or the last was under 4 weeks ago. |
+| cinematch_retrain | Sets the training week, runs `dvc repro` (train, re-ranker, gate, register), commits `params.yaml` and `dvc.lock`. |
+| canary_start | Starts the challenger on its own container, warms it up with 50 requests, gives it 10 % of traffic. |
+| one replayed week of traffic | Real requests reach both models. |
+| canary_evaluate | 4 checks: enough canary requests, error rate, p95 latency, and the paired hit-rate confidence interval on the same users. |
+| promote / rollback | Move the `champion` alias (zero downtime), or remove the canary and keep the champion. |
+| cleanup | Airflow teardown: runs even after a crash, so a canary is never left half-done. |
+
 ## 5. Model version lifecycle
 
 ```mermaid
@@ -176,6 +224,15 @@ stateDiagram-v2
     Champion --> PreviousChampion: a newer model is promoted
     PreviousChampion --> Champion: revert-champion
 ```
+
+| State | Meaning |
+|---|---|
+| Registered | Passed the sanity gate and stored in the MLflow registry. A model that fails the gate never gets here. |
+| Challenger | Alias `challenger`: the version waiting for (or in) a canary. |
+| Canary | Serving 10 % of traffic next to the champion. |
+| Champion | Alias `champion`: what `model-server` serves to users. Exactly one version at a time. |
+| RolledBack | Failed a canary check; stays in the registry and can be retried with `retry-canary`. |
+| PreviousChampion | Alias `previous_champion`: the version that was replaced, kept ready for `revert-champion`. |
 
 ## 6. Deployment view
 
